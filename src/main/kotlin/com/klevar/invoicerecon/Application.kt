@@ -6,14 +6,24 @@ import io.ktor.server.netty.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 
+import org.slf4j.LoggerFactory
+
 import com.klevar.invoicerecon.config.AppConfig
-import com.klevar.invoicerecon.config.configureContentNegotiation
-import com.klevar.invoicerecon.config.configureStatusPages
-import com.klevar.invoicerecon.config.configureCors
+import com.klevar.invoicerecon.config.ConfigValidator
+import com.klevar.invoicerecon.config.DatabaseConfig
+import com.klevar.invoicerecon.config.NatsConfig
+import com.klevar.invoicerecon.config.RedisConfig
 import com.klevar.invoicerecon.config.configureCallLogging
+import com.klevar.invoicerecon.config.configureContentNegotiation
+import com.klevar.invoicerecon.config.configureCors
+import com.klevar.invoicerecon.config.configureStatusPages
+
+private val logger = LoggerFactory.getLogger("Application")
 
 fun main() {
     val config = AppConfig.load()
+    ConfigValidator.validate(config)
+    ConfigValidator.logConfig(config)
 
     embeddedServer(
         Netty,
@@ -23,11 +33,33 @@ fun main() {
     ).start(wait = true)
 }
 
-fun Application.module(config: AppConfig) {
+/**
+ * Main Ktor module. Configures plugins, initializes infrastructure,
+ * and registers routes.
+ *
+ * @param config Application configuration
+ * @param initInfrastructure Whether to initialize DB, Redis, NATS connections.
+ *   Set to false in test mode when using in-process test client without real services.
+ */
+fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     configureContentNegotiation()
     configureStatusPages()
     configureCors()
     configureCallLogging()
+
+    if (initInfrastructure) {
+        val dbConfig = DatabaseConfig.init(config)
+        val redisConfig = RedisConfig.init(config)
+        val natsConfig = NatsConfig.init(config)
+
+        environment.monitor.subscribe(ApplicationStopping) {
+            logger.info("Application stopping — closing infrastructure connections")
+            natsConfig.close()
+            redisConfig.close()
+            dbConfig.close()
+            logger.info("All infrastructure connections closed")
+        }
+    }
 
     routing {
         get("/health") {

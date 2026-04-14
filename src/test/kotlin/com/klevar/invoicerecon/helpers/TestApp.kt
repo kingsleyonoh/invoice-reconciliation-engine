@@ -86,7 +86,7 @@ fun integrationTest(
         this.config = MapApplicationConfig()
     }
     application {
-        module(config)
+        module(config, initInfrastructure = false)
     }
     val client = createClient {
         install(ContentNegotiation) {
