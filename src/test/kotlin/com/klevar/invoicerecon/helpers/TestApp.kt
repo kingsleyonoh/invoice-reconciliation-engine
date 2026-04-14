@@ -6,6 +6,7 @@ import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.config.*
 import io.ktor.server.testing.*
 
+import com.klevar.invoicerecon.auth.clearRateLimitState
 import com.klevar.invoicerecon.config.AppConfig
 import com.klevar.invoicerecon.module
 
@@ -94,4 +95,41 @@ fun integrationTest(
         }
     }
     block(client)
+}
+
+/**
+ * Runs a Ktor test application with auth module configured.
+ *
+ * This variant installs TenantAuth, RateLimiting, and TenantRoutes
+ * on top of the base module. The Testcontainers PostgreSQL database
+ * must be initialized by the test class (extend DatabaseTest).
+ *
+ * Usage:
+ *   class MyAuthTest : DatabaseTest() {
+ *       @Test fun `protected route returns 401`() = authIntegrationTest { client ->
+ *           val response = client.get("/api/tenants/me")
+ *           assertEquals(HttpStatusCode.Unauthorized, response.status)
+ *       }
+ *   }
+ */
+fun authIntegrationTest(
+    selfRegistrationEnabled: Boolean = false,
+    block: suspend (HttpClient) -> Unit,
+) {
+    clearRateLimitState()
+    val config = testAppConfig().copy(selfRegistrationEnabled = selfRegistrationEnabled)
+    testApplication {
+        environment {
+            this.config = MapApplicationConfig()
+        }
+        application {
+            module(config, initInfrastructure = false)
+        }
+        val client = createClient {
+            install(ContentNegotiation) {
+                json()
+            }
+        }
+        block(client)
+    }
 }

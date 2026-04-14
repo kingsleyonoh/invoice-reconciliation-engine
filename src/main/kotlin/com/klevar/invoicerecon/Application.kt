@@ -8,6 +8,10 @@ import io.ktor.server.routing.*
 
 import org.slf4j.LoggerFactory
 
+import com.klevar.invoicerecon.auth.configureRateLimiting
+import com.klevar.invoicerecon.auth.configureTenantAuth
+import com.klevar.invoicerecon.auth.seedDefaultTenant
+import com.klevar.invoicerecon.auth.tenantRoutes
 import com.klevar.invoicerecon.config.AppConfig
 import com.klevar.invoicerecon.config.ConfigValidator
 import com.klevar.invoicerecon.config.DatabaseConfig
@@ -52,8 +56,11 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         val redisConfig = RedisConfig.init(config)
         val natsConfig = NatsConfig.init(config)
 
+        // Auto-seed default tenant on first startup (after DB init, before routes)
+        seedDefaultTenant(config)
+
         environment.monitor.subscribe(ApplicationStopping) {
-            logger.info("Application stopping — closing infrastructure connections")
+            logger.info("Application stopping -- closing infrastructure connections")
             natsConfig.close()
             redisConfig.close()
             dbConfig.close()
@@ -61,9 +68,15 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         }
     }
 
+    // Auth intercepts at Plugins phase; rate limiting intercepts at Call phase (after auth)
+    configureTenantAuth()
+    configureRateLimiting()
+
     routing {
         get("/health") {
             call.respondText("OK")
         }
+
+        tenantRoutes(config)
     }
 }

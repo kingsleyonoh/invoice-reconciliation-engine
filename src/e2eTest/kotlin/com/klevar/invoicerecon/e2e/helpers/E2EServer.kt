@@ -69,7 +69,7 @@ class E2EServer private constructor(
             redisPassword = "",
             natsUrl = "nats://localhost:4222",
             natsEnabled = false,
-            selfRegistrationEnabled = false,
+            selfRegistrationEnabled = true,
             defaultTenantName = "E2ETest",
             matchConfidenceAutoApprove = 0.95,
             matchConfidenceReview = 0.70,
