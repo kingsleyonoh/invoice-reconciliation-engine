@@ -136,11 +136,8 @@ class TenantAuthTest : DatabaseTest() {
             }
         }
 
-        @Test
-        fun `health endpoint is not protected by auth`() = authIntegrationTest { client ->
-            val response = client.get("/health")
-            assertEquals(HttpStatusCode.OK, response.status)
-        }
+        // Health auth bypass test moved to HealthRoutesTest — health routes are now
+        // registered via healthRoutes(checker) outside the auth middleware scope.
 
         @Test
         fun `register endpoint is not protected by auth`() = authIntegrationTest(

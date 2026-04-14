@@ -3,7 +3,6 @@ package com.klevar.invoicerecon
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
-import io.ktor.server.response.*
 import io.ktor.server.routing.*
 
 import org.slf4j.LoggerFactory
@@ -15,12 +14,14 @@ import com.klevar.invoicerecon.auth.tenantRoutes
 import com.klevar.invoicerecon.config.AppConfig
 import com.klevar.invoicerecon.config.ConfigValidator
 import com.klevar.invoicerecon.config.DatabaseConfig
+import com.klevar.invoicerecon.config.DefaultHealthChecker
 import com.klevar.invoicerecon.config.NatsConfig
 import com.klevar.invoicerecon.config.RedisConfig
 import com.klevar.invoicerecon.config.configureCallLogging
 import com.klevar.invoicerecon.config.configureContentNegotiation
 import com.klevar.invoicerecon.config.configureCors
 import com.klevar.invoicerecon.config.configureStatusPages
+import com.klevar.invoicerecon.config.healthRoutes
 
 private val logger = LoggerFactory.getLogger("Application")
 
@@ -59,6 +60,15 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         // Auto-seed default tenant on first startup (after DB init, before routes)
         seedDefaultTenant(config)
 
+        // Health checks use real infrastructure
+        val healthChecker = DefaultHealthChecker(
+            dataSource = dbConfig.dataSource,
+            redisConfig = redisConfig,
+            natsConfig = natsConfig,
+            appConfig = config,
+        )
+        healthRoutes(healthChecker)
+
         environment.monitor.subscribe(ApplicationStopping) {
             logger.info("Application stopping -- closing infrastructure connections")
             natsConfig.close()
@@ -73,10 +83,6 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     configureRateLimiting()
 
     routing {
-        get("/health") {
-            call.respondText("OK")
-        }
-
         tenantRoutes(config)
     }
 }
