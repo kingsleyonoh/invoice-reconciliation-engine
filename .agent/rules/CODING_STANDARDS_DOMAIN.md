@@ -6,7 +6,7 @@
 
 ### Dev Branch Workflow
 1. All implementation work happens on `dev` branch
-2. Tests run against local services ({{LOCAL_SERVICES}})
+2. Tests run against local services (local PostgreSQL, local Redis)
 3. Each completed item → commit → push to `dev`
 4. Run full test suite frequently
 
@@ -56,7 +56,7 @@
 
 Before merging ANY feature to `main`:
 
-1. **All tests pass** — `python -m pytest` / `npm test` / equivalent shows 0 failures
+1. **All tests pass** — `./gradlew test` shows 0 failures
 2. **No console.log / print debugging** — remove all debug output
 3. **No TODO/FIXME/HACK** — resolve them or create tickets
 4. **Error handling exists** — no unhandled exceptions in user flows
@@ -74,11 +74,11 @@ Before merging ANY feature to `main`:
 4. Blank line between each group
 
 ### Naming Conventions
-- **Files:** `snake_case.py` / `kebab-case.ts` (follow project convention)
+- **Files:** `PascalCase.kt` (Kotlin convention)
 - **Classes:** `PascalCase`
-- **Functions/Methods:** `snake_case` (Python) / `camelCase` (JS/TS)
+- **Functions/Methods:** `camelCase` (Kotlin convention)
 - **Constants:** `UPPER_SNAKE_CASE`
-- **Private:** Prefix with `_` (Python)
+- **Private:** `private` visibility modifier (Kotlin)
 
 ### Project Structure
 - Follow the structure defined in `CODEBASE_CONTEXT.md`
@@ -103,7 +103,7 @@ Before merging ANY feature to `main`:
 If multiple functions on the same request path call the same expensive operation (auth check, config fetch, external API), extract it into a shared cached helper (e.g., request-scoped cache, singleton per request). Never let each function create its own call — N actions × M calls = latency multiplication.
 
 ### Parallel by Default
-Independent operations (DB queries, API calls, file reads) MUST run concurrently (`Promise.all`, `asyncio.gather`, goroutines, etc.). Sequential execution is only for data-dependent chains where one result feeds the next.
+Independent operations (DB queries, API calls, file reads) MUST run concurrently (`coroutineScope { async { } }`, `launch`, etc.). Sequential execution is only for data-dependent chains where one result feeds the next.
 
 ### Wire It or Delete It (ENFORCED)
 If you create a utility, middleware, handler, route, or service file, connect it to the framework entry point **in the same commit**. Unwired code creates false confidence — the feature "exists" but doesn't execute.

@@ -1,0 +1,47 @@
+{
+  "name": "invoice-reconciliation-engine",
+  "description": "Three-way matching engine for AP automation — reconciles invoices against POs and goods receipts, detects discrepancies, routes approvals",
+  "version": "1.0.0",
+  "tools": [
+    {
+      "name": "create_vendor",
+      "description": "Create a new vendor for the current tenant",
+      "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "code": { "type": "string" }, "tax_id": { "type": "string" } }, "required": ["name"] }
+    },
+    {
+      "name": "create_purchase_order",
+      "description": "Create a purchase order with line items",
+      "inputSchema": { "type": "object", "properties": { "vendor_id": { "type": "string" }, "po_number": { "type": "string" }, "lines": { "type": "array" } }, "required": ["vendor_id", "po_number", "lines"] }
+    },
+    {
+      "name": "create_invoice",
+      "description": "Create an invoice with line items for matching",
+      "inputSchema": { "type": "object", "properties": { "vendor_id": { "type": "string" }, "invoice_number": { "type": "string" }, "lines": { "type": "array" } }, "required": ["vendor_id", "invoice_number", "lines"] }
+    },
+    {
+      "name": "run_matching",
+      "description": "Trigger a three-way matching run on pending invoices",
+      "inputSchema": { "type": "object", "properties": { "invoice_ids": { "type": "array", "items": { "type": "string" } } } }
+    },
+    {
+      "name": "approve_invoice",
+      "description": "Approve a pending approval request",
+      "inputSchema": { "type": "object", "properties": { "approval_id": { "type": "string" }, "reason": { "type": "string" } }, "required": ["approval_id"] }
+    },
+    {
+      "name": "resolve_discrepancy",
+      "description": "Resolve or waive a discrepancy",
+      "inputSchema": { "type": "object", "properties": { "discrepancy_id": { "type": "string" }, "status": { "type": "string", "enum": ["resolved", "waived"] }, "resolution_notes": { "type": "string" } }, "required": ["discrepancy_id", "status", "resolution_notes"] }
+    },
+    {
+      "name": "get_aging_report",
+      "description": "Get invoice aging report grouped by age buckets",
+      "inputSchema": { "type": "object", "properties": { "vendor_id": { "type": "string" }, "as_of": { "type": "string", "format": "date" } } }
+    },
+    {
+      "name": "get_stats",
+      "description": "Get operational statistics (pending invoices, match rate, discrepancies, etc.)",
+      "inputSchema": { "type": "object", "properties": {} }
+    }
+  ]
+}

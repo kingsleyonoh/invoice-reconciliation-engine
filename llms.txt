@@ -1,0 +1,68 @@
+# Invoice Reconciliation Engine
+
+> An automated three-way matching engine for AP (accounts payable) automation.
+
+## What This Does
+
+Reconciles vendor invoices against purchase orders and goods receipts using confidence-scored fuzzy matching. Detects discrepancies (price mismatches, quantity mismatches, missing receipts, duplicates) before payment. Routes exceptions through configurable approval workflows. Produces audit trails for compliance.
+
+**Target users:** CFOs and AP managers at mid-market companies processing 500+ vendor invoices per month.
+
+**Problem solved:** Replaces manual spreadsheet-based invoice matching that takes 5+ days per month, catches duplicate payments averaging 0.5-1% of total AP spend, and provides real-time discrepancy detection instead of weeks-late discovery.
+
+## Architecture
+
+- **Language:** Kotlin 2.0 on JVM 21
+- **Framework:** Ktor 2.x (coroutine-based HTTP server)
+- **Database:** PostgreSQL 16 with Exposed DSL (type-safe SQL)
+- **Cache:** Redis 7 (vendor lookup cache, distributed locks)
+- **Message Broker:** NATS JetStream (event emission to Compliance Ledger)
+- **Auth:** API key per tenant (X-API-Key header → SHA-256 hash → tenant lookup)
+- **All monetary amounts:** Integer cents (Long) — no floating-point money
+
+## API Surface
+
+Headless REST API. No frontend UI. All endpoints tenant-scoped via X-API-Key.
+
+| Area | Endpoints |
+|------|-----------|
+| Tenants | `POST /api/tenants/register`, `GET /api/tenants/me`, `PUT /api/tenants/me/settings` |
+| Vendors | CRUD at `/api/vendors` with fuzzy search |
+| Purchase Orders | CRUD + CSV import at `/api/purchase-orders` |
+| Goods Receipts | CRUD at `/api/goods-receipts` |
+| Invoices | CRUD + CSV import at `/api/invoices`, `PATCH /api/invoices/:id/status` |
+| Matching | `POST /api/match/run`, `GET /api/match/runs`, `GET /api/match/runs/:id` |
+| Discrepancies | CRUD + resolution at `/api/discrepancies` |
+| Approvals | `GET /api/approvals`, `POST /api/approvals/:id/approve`, `POST /api/approvals/:id/reject` |
+| Reports | `/api/reports/aging`, `/api/reports/vendor-performance`, `/api/reports/match-summary` |
+| Stats | `GET /api/stats` |
+| Health | `GET /health`, `GET /health/db`, `GET /health/ready` |
+| Webhooks | `POST /api/webhook-handler` (receives from Webhook Engine) |
+
+## Ecosystem Integrations
+
+Feature-flagged connections to portfolio backbone services:
+- **Notification Hub** — email alerts for approvals, discrepancies, overdue invoices
+- **Workflow Engine** — approval and escalation workflow execution
+- **Transaction Recon Engine** — feeds matched invoice/PO pairs for cross-system verification
+- **RAG Platform** — feeds invoice documents for natural-language search
+- **Compliance Ledger** — NATS events for discrepancy audit trail
+- **Webhook Engine** — receives QuickBooks/Xero invoice webhooks
+
+## Getting Started
+
+```bash
+git clone https://github.com/kingsleyonoh/invoice-reconciliation-engine.git
+cd invoice-reconciliation-engine
+cp .env.example .env
+docker compose up -d        # Start PostgreSQL + Redis + NATS
+./gradlew run               # Start the API server
+```
+
+## Source Code
+
+- Repository: https://github.com/kingsleyonoh/invoice-reconciliation-engine
+- Source: `src/main/kotlin/com/klevar/invoicerecon/`
+- Tests: `src/test/kotlin/com/klevar/invoicerecon/`
+- Migrations: `src/main/resources/db/migration/`
+- PRD: `docs/invoice-reconciliation-engine_prd.md`
