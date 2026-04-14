@@ -31,12 +31,17 @@
 | Money arithmetic | `src/main/kotlin/com/klevar/invoicerecon/shared/AmountUtils.kt` | Integer cents arithmetic, formatting, currency validation |
 | Text similarity | `src/main/kotlin/com/klevar/invoicerecon/shared/FuzzyText.kt` | Jaro-Winkler + Levenshtein for vendor/PO matching |
 | Pagination | `src/main/kotlin/com/klevar/invoicerecon/shared/Pagination.kt` | Cursor-based pagination (composite: created_at + id) |
-| Error handling | `src/main/kotlin/com/klevar/invoicerecon/shared/ErrorHandling.kt` | Standard error response format |
+| Error handling | `src/main/kotlin/com/klevar/invoicerecon/shared/ErrorHandling.kt` | Standard error response helpers (`respondBadRequest`, `respondNotFound`, `respondValidationError`, etc.) |
+| Cache helper | `src/main/kotlin/com/klevar/invoicerecon/shared/CacheHelper.kt` | Redis-backed cache with TTL, graceful fallback, invalidation |
 | Audit logging | `src/main/kotlin/com/klevar/invoicerecon/shared/AuditLogger.kt` | Append-only audit trail writer |
 | Config | `src/main/kotlin/com/klevar/invoicerecon/config/AppConfig.kt` | All environment variable loading |
+| Status pages | `src/main/kotlin/com/klevar/invoicerecon/config/StatusPages.kt` | Exception→HTTP status mapping, ErrorResponse/ErrorDetail DTOs |
 | DB setup | `src/main/kotlin/com/klevar/invoicerecon/config/DatabaseConfig.kt` | PostgreSQL + Exposed connection |
 | Auth middleware | `src/main/kotlin/com/klevar/invoicerecon/auth/TenantAuth.kt` | X-API-Key → tenant resolution |
 | Ecosystem clients | `src/main/kotlin/com/klevar/invoicerecon/ecosystem/EcosystemModule.kt` | Lifecycle management for all external clients |
+| Test DB helper | `src/test/kotlin/com/klevar/invoicerecon/helpers/TestDatabase.kt` | Testcontainers PostgreSQL + transaction rollback isolation |
+| Test app helper | `src/test/kotlin/com/klevar/invoicerecon/helpers/TestApp.kt` | Ktor `testApplication` wrapper + `testAppConfig()` |
+| E2E server helper | `src/e2eTest/kotlin/com/klevar/invoicerecon/e2e/helpers/E2EServer.kt` | Real Netty server start/stop for E2E tests |
 
 ## Deep References
 
@@ -55,3 +60,6 @@
 | Scheduler jobs | `src/main/kotlin/com/klevar/invoicerecon/scheduler/` |
 | Database migrations | `src/main/resources/db/migration/` |
 | Test patterns | `src/test/kotlin/com/klevar/invoicerecon/` |
+| Test helpers | `src/test/kotlin/com/klevar/invoicerecon/helpers/` |
+| E2E tests | `src/e2eTest/kotlin/com/klevar/invoicerecon/e2e/` |
+| E2E helpers | `src/e2eTest/kotlin/com/klevar/invoicerecon/e2e/helpers/` |

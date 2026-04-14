@@ -96,8 +96,39 @@ kotlin {
     jvmToolchain(21)
 }
 
+// --- E2E Test Source Set ---
+sourceSets {
+    create("e2eTest") {
+        kotlin.srcDir("src/e2eTest/kotlin")
+        resources.srcDir("src/e2eTest/resources")
+        compileClasspath += sourceSets["main"].output
+        runtimeClasspath += output + compileClasspath
+    }
+}
+
+configurations["e2eTestImplementation"].extendsFrom(configurations["implementation"])
+configurations["e2eTestImplementation"].extendsFrom(configurations["testImplementation"])
+configurations["e2eTestRuntimeOnly"].extendsFrom(configurations["runtimeOnly"])
+configurations["e2eTestRuntimeOnly"].extendsFrom(configurations["testRuntimeOnly"])
+
 tasks.withType<Test> {
     useJUnitPlatform()
+}
+
+val e2eTest by tasks.registering(Test::class) {
+    description = "Runs E2E tests against a running server."
+    group = "verification"
+    testClassesDirs = sourceSets["e2eTest"].output.classesDirs
+    classpath = sourceSets["e2eTest"].runtimeClasspath
+    useJUnitPlatform()
+
+    // E2E tests should not run as part of regular `test` task
+    mustRunAfter(tasks.test)
+}
+
+// Avoid duplicate resource conflicts for e2eTest source set
+tasks.named<Copy>("processE2eTestResources") {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 tasks.shadowJar {

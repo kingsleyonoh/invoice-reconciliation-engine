@@ -49,7 +49,10 @@ invoice-reconciliation-engine/
 │   │       ├── application.conf
 │   │       ├── logback.xml
 │   │       └── db/migration/                # Flyway V001-V010
-│   └── test/kotlin/com/klevar/invoicerecon/ # Test mirror
+│   ├── test/kotlin/com/klevar/invoicerecon/ # Unit + integration tests
+│   │   └── helpers/                         # TestDatabase, TestApp helpers
+│   └── e2eTest/kotlin/com/klevar/invoicerecon/e2e/ # E2E tests (real HTTP)
+│       └── helpers/                         # E2EServer start/stop
 ├── build.gradle.kts
 ├── settings.gradle.kts
 ├── Dockerfile
@@ -84,6 +87,58 @@ invoice-reconciliation-engine/
 - Routes: extension functions on `Route` (e.g., `fun Route.vendorRoutes()`)
 - DB access: `newSuspendedTransaction { }` for coroutine-compatible Exposed DSL
 - Dependency injection: Ktor `Application` scope for shared services
+- Error responses: use `call.respondBadRequest()`, `call.respondNotFound()`, etc. from `shared/ErrorHandling.kt`
+- Input validation: validate request bodies in route handlers, respond with 422 + field errors via `call.respondValidationError()`
+- Caching: use `CacheHelper` from `shared/CacheHelper.kt` for Redis-backed lookups with TTL + graceful fallback
+- Auth guard: `X-API-Key` header → SHA-256 hash → `tenants.api_key_hash` lookup → `tenantId` in call attributes (skeleton in `auth/TenantAuth.kt`)
+- Tenant scoping: every DB query includes `WHERE tenant_id = :tid`; tenant ID comes from auth middleware, never from request body
+
+## Architecture Patterns
+
+### Error Response Format
+All errors: `{ "error": { "code": "ERROR_CODE", "message": "Human readable", "details": { ... } } }`
+- 400 Bad Request: `call.respondBadRequest("CODE", "message")`
+- 404 Not Found: `call.respondNotFound("CODE", "message")`
+- 409 Conflict: `call.respondConflict("CODE", "message")`
+- 422 Validation: `call.respondValidationError("message", mapOf("field" to "error"))`
+- Exception-based: thrown exceptions caught by StatusPages (see `config/StatusPages.kt`)
+
+### Data Fetching Strategy (Exposed DSL)
+```kotlin
+// All DB operations use newSuspendedTransaction for coroutine compat
+suspend fun findById(tenantId: UUID, id: UUID): Entity? = newSuspendedTransaction {
+    EntityTable.selectAll()
+        .where { (EntityTable.tenantId eq tenantId) and (EntityTable.id eq id) }
+        .singleOrNull()
+        ?.toEntity()
+}
+```
+
+### Auth Guard (X-API-Key → Tenant Resolution)
+```kotlin
+// Middleware extracts tenant from every authenticated request
+// 1. Read X-API-Key header
+// 2. SHA-256 hash the key
+// 3. Lookup tenants.api_key_hash
+// 4. Store tenant in call.attributes[TenantKey]
+// 5. All downstream code: val tenantId = call.attributes[TenantKey].id
+```
+
+### Input Validation
+```kotlin
+// In route handler:
+val request = call.receive<CreateEntityRequest>()
+val errors = mutableMapOf<String, String>()
+if (request.name.isBlank()) errors["name"] = "Name is required"
+if (request.amount < 0) errors["amount"] = "Amount must be non-negative"
+if (errors.isNotEmpty()) return@post call.respondValidationError("Validation failed", errors)
+```
+
+### Testing Patterns
+- **Unit/Integration tests:** `src/test/` — Testcontainers PostgreSQL + Ktor `testApplication`
+- **E2E tests:** `src/e2eTest/` — Real Netty server on random port + Java HttpClient
+- **Test DB isolation:** `DatabaseTest.withTestTransaction { }` — auto-rollback per test
+- **Test config:** `testAppConfig()` from `helpers/TestApp.kt` — no env vars needed
 
 ## Gotchas & Lessons Learned
 
@@ -94,3 +149,7 @@ invoice-reconciliation-engine/
 | 2026-04-05 | PostgreSQL | Local port 5432 may conflict with system PostgreSQL. Map Docker to alternate port (e.g., 5440:5432) via `docker-compose.override.yml`. | Swarm Intelligence Gateway |
 | 2026-04-14 | Docker Ports | Local ports 5432, 6379, 4222, 8222 conflict with other ecosystem projects. docker-compose.yml uses env-configurable ports defaulting to 5444, 6384, 4224, 8224. Override via `PG_PORT`, `REDIS_PORT`, `NATS_PORT`, `NATS_MONITOR_PORT` env vars. | Batch 001 |
 | 2026-04-14 | Ktor | Ktor `CallLogging` plugin package has a typo: `io.ktor.server.plugins.callloging` (one 'g'). Import as `callloging`, NOT `calllogging`. | Batch 001 |
+| 2026-04-14 | Ktor Testing | `testApplication { }` reads `application.conf` and tries to auto-load modules. Our `module(config)` requires a parameter, so auto-load fails with `ReloadingException`. Fix: `environment { config = MapApplicationConfig() }`. | Batch 002 |
+| 2026-04-14 | Ktor 2.x | `ApplicationEngine.stop()` requires 3 params: `stop(gracePeriod, timeout, TimeUnit)`. Named params `gracePeriodMillis`/`timeoutMillis` don't exist on the interface. | Batch 002 |
+| 2026-04-14 | Gradle | E2E source set needs `configurations["e2eTestImplementation"].extendsFrom(configurations["implementation"])` and `DuplicatesStrategy.EXCLUDE` for resource processing. | Batch 002 |
+| 2026-04-14 | JDK | No JDK pre-installed. MSI installers via winget may hang (UAC). Use portable zip: download + unzip to `/c/tools/jdk-21.0.10+7/` and set `JAVA_HOME`. | Batch 002 |
