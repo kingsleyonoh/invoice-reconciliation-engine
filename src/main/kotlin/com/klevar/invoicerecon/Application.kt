@@ -22,6 +22,8 @@ import com.klevar.invoicerecon.config.configureContentNegotiation
 import com.klevar.invoicerecon.config.configureCors
 import com.klevar.invoicerecon.config.configureStatusPages
 import com.klevar.invoicerecon.config.healthRoutes
+import com.klevar.invoicerecon.vendor.VendorService
+import com.klevar.invoicerecon.vendor.vendorRoutes
 
 private val logger = LoggerFactory.getLogger("Application")
 
@@ -82,7 +84,10 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     configureTenantAuth()
     configureRateLimiting()
 
+    val vendorService = VendorService()
+
     routing {
         tenantRoutes(config)
+        vendorRoutes(vendorService)
     }
 }
