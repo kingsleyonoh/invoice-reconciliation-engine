@@ -33,6 +33,7 @@ import com.klevar.invoicerecon.approval.ApprovalService
 import com.klevar.invoicerecon.approval.approvalRoutes
 import com.klevar.invoicerecon.discrepancy.DiscrepancyService
 import com.klevar.invoicerecon.discrepancy.discrepancyRoutes
+import com.klevar.invoicerecon.ecosystem.EcosystemModule
 import com.klevar.invoicerecon.matching.MatchingEngine
 import com.klevar.invoicerecon.matching.matchingRoutes
 import com.klevar.invoicerecon.reporting.reportRoutes
@@ -77,6 +78,9 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         // Auto-seed default tenant on first startup (after DB init, before routes)
         seedDefaultTenant(config)
 
+        // Ecosystem clients (HTTP + NATS publishers)
+        val ecosystemModule = EcosystemModule.init(config, natsConfig)
+
         // Health checks use real infrastructure
         val healthChecker = DefaultHealthChecker(
             dataSource = dbConfig.dataSource,
@@ -88,6 +92,7 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
 
         environment.monitor.subscribe(ApplicationStopping) {
             logger.info("Application stopping -- closing infrastructure connections")
+            ecosystemModule.close()
             natsConfig.close()
             redisConfig.close()
             dbConfig.close()
