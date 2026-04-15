@@ -35,6 +35,8 @@ import com.klevar.invoicerecon.discrepancy.DiscrepancyService
 import com.klevar.invoicerecon.discrepancy.discrepancyRoutes
 import com.klevar.invoicerecon.matching.MatchingEngine
 import com.klevar.invoicerecon.matching.matchingRoutes
+import com.klevar.invoicerecon.reporting.reportRoutes
+import com.klevar.invoicerecon.stats.statsRoutes
 import com.klevar.invoicerecon.vendor.VendorService
 import com.klevar.invoicerecon.vendor.vendorRoutes
 
@@ -115,5 +117,7 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         matchingRoutes(matchingEngine)
         discrepancyRoutes(discrepancyService)
         approvalRoutes(approvalService)
+        reportRoutes()
+        statsRoutes()
     }
 }
