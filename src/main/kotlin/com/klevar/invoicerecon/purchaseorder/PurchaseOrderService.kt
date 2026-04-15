@@ -232,6 +232,56 @@ class PurchaseOrderService {
         }
     }
 
+    /**
+     * Transitions a PO to a new status, enforcing the valid state machine.
+     * Throws IllegalStateException for invalid transitions.
+     * Throws NoSuchElementException if PO not found for the tenant.
+     */
+    suspend fun updateStatus(tenantId: UUID, id: UUID, newStatus: String): PurchaseOrder {
+        // Read current status outside the write transaction
+        val currentStatus = newSuspendedTransaction {
+            PurchaseOrderTable.selectAll()
+                .where {
+                    (PurchaseOrderTable.id eq id) and (PurchaseOrderTable.tenantId eq tenantId)
+                }
+                .singleOrNull()
+                ?.get(PurchaseOrderTable.status)
+        } ?: throw NoSuchElementException("Purchase order not found")
+
+        // Validate transition outside the transaction so exceptions propagate cleanly
+        if (!PurchaseOrderStatus.isValidTransition(currentStatus, newStatus)) {
+            throw IllegalStateException(
+                "Invalid status transition from '$currentStatus' to '$newStatus'"
+            )
+        }
+
+        return newSuspendedTransaction {
+            val now = Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC)
+
+            PurchaseOrderTable.update(
+                where = {
+                    (PurchaseOrderTable.id eq id) and (PurchaseOrderTable.tenantId eq tenantId)
+                }
+            ) {
+                it[PurchaseOrderTable.status] = newStatus
+                it[PurchaseOrderTable.updatedAt] = now
+            }
+
+            AuditLogger.logAction(
+                tenantId = tenantId,
+                entityType = "purchase_order",
+                entityId = id,
+                action = "status_changed",
+                oldValues = """{"status": "$currentStatus"}""",
+                newValues = """{"status": "$newStatus"}""",
+            )
+
+            logger.debug("PO {} status changed: {} -> {}", id, currentStatus, newStatus)
+
+            fetchPoWithLines(tenantId, id)!!
+        }
+    }
+
     /** Fetches a PO row and its lines within a transaction context. */
     private fun fetchPoWithLines(tenantId: UUID, poId: UUID): PurchaseOrder? {
         val poRow = PurchaseOrderTable.selectAll()

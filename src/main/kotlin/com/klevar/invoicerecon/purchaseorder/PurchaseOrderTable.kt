@@ -76,6 +76,20 @@ object PurchaseOrderStatus {
     const val CANCELLED = "cancelled"
 
     val ALL = setOf(OPEN, PARTIALLY_RECEIVED, FULLY_RECEIVED, CLOSED, CANCELLED)
+
+    /** Valid status transitions: source -> set of allowed targets. */
+    val VALID_TRANSITIONS: Map<String, Set<String>> = mapOf(
+        OPEN to setOf(PARTIALLY_RECEIVED, CANCELLED),
+        PARTIALLY_RECEIVED to setOf(FULLY_RECEIVED, CLOSED),
+        FULLY_RECEIVED to setOf(CLOSED),
+        CLOSED to emptySet(),
+        CANCELLED to emptySet(),
+    )
+
+    /** Returns true if transitioning from [current] to [target] is allowed. */
+    fun isValidTransition(current: String, target: String): Boolean {
+        return VALID_TRANSITIONS[current]?.contains(target) == true
+    }
 }
 
 /**

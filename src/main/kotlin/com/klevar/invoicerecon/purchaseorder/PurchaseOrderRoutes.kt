@@ -3,12 +3,18 @@ package com.klevar.invoicerecon.purchaseorder
 import java.util.UUID
 
 import io.ktor.http.*
+import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+
 import com.klevar.invoicerecon.auth.tenant
+import com.klevar.invoicerecon.config.ErrorDetail
+import com.klevar.invoicerecon.config.ErrorResponse
 import com.klevar.invoicerecon.shared.respondBadRequest
 import com.klevar.invoicerecon.shared.respondNotFound
 
@@ -23,8 +29,66 @@ import com.klevar.invoicerecon.shared.respondNotFound
  *
  * All endpoints require X-API-Key authentication.
  */
-fun Route.purchaseOrderRoutes(purchaseOrderService: PurchaseOrderService) {
+/** Response DTO for successful CSV import. */
+@Serializable
+data class CsvImportResponse(
+    val imported: Int,
+)
+
+fun Route.purchaseOrderRoutes(
+    purchaseOrderService: PurchaseOrderService,
+    csvImporter: PurchaseOrderCsvImporter = PurchaseOrderCsvImporter(purchaseOrderService),
+) {
     route("/api/purchase-orders") {
+        post("/import") {
+            val tenant = call.tenant()
+            val tenantId = tenant.id
+
+            val multipart = call.receiveMultipart()
+            var fileBytes: ByteArray? = null
+
+            multipart.forEachPart { part ->
+                if (part is PartData.FileItem && part.name == "file") {
+                    fileBytes = part.streamProvider().readBytes()
+                }
+                part.dispose()
+            }
+
+            if (fileBytes == null || fileBytes!!.isEmpty()) {
+                call.respondBadRequest("INVALID_REQUEST", "No file provided or file is empty")
+                return@post
+            }
+
+            try {
+                val result = csvImporter.import(tenantId, fileBytes!!.inputStream())
+                call.respond(HttpStatusCode.OK, CsvImportResponse(imported = result.imported))
+            } catch (e: CsvImportException) {
+                val details = e.errors.associate { err ->
+                    "row_${err.row}_${err.field}" to err.message
+                }
+                call.respond(
+                    HttpStatusCode.BadRequest,
+                    ErrorResponse(
+                        ErrorDetail(
+                            code = "IMPORT_FAILED",
+                            message = "CSV import failed with ${e.errors.size} error(s)",
+                            details = details,
+                        )
+                    )
+                )
+            } catch (e: IllegalArgumentException) {
+                call.respond(
+                    HttpStatusCode.BadRequest,
+                    ErrorResponse(
+                        ErrorDetail(
+                            code = "IMPORT_FAILED",
+                            message = e.message ?: "Import failed",
+                        )
+                    )
+                )
+            }
+        }
+
         post {
             val tenant = call.tenant()
             val tenantId = tenant.id
