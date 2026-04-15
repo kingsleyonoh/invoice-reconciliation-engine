@@ -15,8 +15,13 @@ import kotlinx.datetime.Clock
 import kotlinx.datetime.toJavaInstant
 import kotlinx.serialization.json.Json
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
 import org.slf4j.LoggerFactory
 
+import com.klevar.invoicerecon.ecosystem.NatsPublisher
+import com.klevar.invoicerecon.ecosystem.NotificationClient
 import com.klevar.invoicerecon.shared.AuditLogger
 import com.klevar.invoicerecon.shared.CursorData
 import com.klevar.invoicerecon.shared.PageResult
@@ -28,7 +33,10 @@ import com.klevar.invoicerecon.shared.Pagination
  * All queries are scoped by tenant_id. Uses newSuspendedTransaction for
  * coroutine-compatible DB access.
  */
-class DiscrepancyService {
+class DiscrepancyService(
+    private val notificationClient: NotificationClient? = null,
+    private val natsPublisher: NatsPublisher? = null,
+) {
 
     private val logger = LoggerFactory.getLogger(DiscrepancyService::class.java)
 
@@ -331,7 +339,7 @@ class DiscrepancyService {
      * @return true if escalated, false if not needed or not eligible
      */
     suspend fun escalateIfNeeded(tenantId: UUID, discrepancyId: UUID): Boolean {
-        return newSuspendedTransaction {
+        val escalated = newSuspendedTransaction {
             val disc = DiscrepancyTable.selectAll()
                 .where {
                     (DiscrepancyTable.id eq discrepancyId) and
@@ -375,5 +383,43 @@ class DiscrepancyService {
             )
             true
         }
+
+        if (escalated) {
+            publishEscalationEvents(tenantId, discrepancyId)
+        }
+
+        return escalated
+    }
+
+    /**
+     * Publishes escalation events to Notification Hub and NATS.
+     * Called after a discrepancy is escalated (high/critical severity).
+     */
+    private suspend fun publishEscalationEvents(tenantId: UUID, discrepancyId: UUID) {
+        val disc = getById(tenantId, discrepancyId) ?: return
+
+        val payload = buildJsonObject {
+            put("tenant_id", tenantId.toString())
+            put("discrepancy_id", disc.id)
+            put("invoice_id", disc.invoiceId)
+            put("type", disc.type)
+            put("severity", disc.severity)
+            put("amount_cents", disc.amountCents)
+            put("currency", disc.currency)
+            put("description", disc.description)
+        }
+
+        // Notification Hub
+        notificationClient?.sendEvent(
+            eventType = "invoice.discrepancy.detected",
+            tenantId = tenantId,
+            payload = payload,
+        )
+
+        // NATS JetStream
+        natsPublisher?.publish(
+            subject = "invoice.discrepancy.detected",
+            payload = payload.toString(),
+        )
     }
 }

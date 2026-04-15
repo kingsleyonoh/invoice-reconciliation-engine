@@ -6,8 +6,13 @@ import kotlinx.datetime.LocalDate
 
 import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
 import org.slf4j.LoggerFactory
 
+import com.klevar.invoicerecon.ecosystem.NatsPublisher
+import com.klevar.invoicerecon.ecosystem.NotificationClient
 import com.klevar.invoicerecon.invoice.InvoiceStatus
 
 /**
@@ -31,6 +36,8 @@ class MatchingEngine(
     private val confidenceScorer: ConfidenceScorer = ConfidenceScorer(),
     private val discrepancyDetector: DiscrepancyDetector = DiscrepancyDetector(),
     private val maxInvoicesPerRun: Int = DEFAULT_MAX_INVOICES,
+    private val natsPublisher: NatsPublisher? = null,
+    private val notificationClient: NotificationClient? = null,
 ) {
     private val logger = LoggerFactory.getLogger(MatchingEngine::class.java)
 
@@ -185,6 +192,11 @@ class MatchingEngine(
             invoiceMetadata = invoice.metadata,
         )
 
+        // Publish discrepancy events to NATS
+        if (discrepancies.isNotEmpty()) {
+            publishDiscrepancyEvents(tenantId, invoice.id, discrepancies, invoice.currency)
+        }
+
         val matchedCount = lineMatches.count { it.poLine != null }
         val unmatchedCount = lineMatches.count { it.poLine == null }
         val newStatus = determineFinalStatus(matchedCount, unmatchedCount)
@@ -210,6 +222,41 @@ class MatchingEngine(
             linesUnmatched = unmatchedCount,
             discrepanciesFound = discrepancies.size,
             overallConfidence = confidenceScore.overall,
+        )
+    }
+
+    /**
+     * Publishes discrepancy detection events to NATS JetStream.
+     * Skipped if natsPublisher is null (NATS disabled).
+     */
+    private suspend fun publishDiscrepancyEvents(
+        tenantId: UUID,
+        invoiceId: UUID,
+        discrepancies: List<DetectedDiscrepancy>,
+        currency: String,
+    ) {
+        val publisher = natsPublisher ?: return
+
+        val payload = buildJsonObject {
+            put("tenant_id", tenantId.toString())
+            put("invoice_id", invoiceId.toString())
+            put("discrepancy_count", discrepancies.size)
+            put("currency", currency)
+            put("discrepancies", kotlinx.serialization.json.buildJsonArray {
+                discrepancies.forEach { disc ->
+                    add(buildJsonObject {
+                        put("type", disc.type)
+                        put("severity", disc.severity)
+                        put("amount_cents", disc.amountCents)
+                        put("description", disc.description)
+                    })
+                }
+            })
+        }
+
+        publisher.publish(
+            subject = "invoice.discrepancy.detected",
+            payload = payload.toString(),
         )
     }
 

@@ -16,10 +16,15 @@ import kotlinx.datetime.toJavaInstant
 
 import org.slf4j.LoggerFactory
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
 import com.klevar.invoicerecon.config.AppConfig
 import com.klevar.invoicerecon.discrepancy.Discrepancy
 import com.klevar.invoicerecon.discrepancy.DiscrepancyService
 import com.klevar.invoicerecon.discrepancy.DiscrepancySeverity
+import com.klevar.invoicerecon.ecosystem.NotificationClient
+import com.klevar.invoicerecon.ecosystem.WorkflowClient
 import com.klevar.invoicerecon.invoice.InvoiceStatus
 import com.klevar.invoicerecon.invoice.InvoiceTable
 import com.klevar.invoicerecon.shared.AuditLogger
@@ -37,6 +42,8 @@ import com.klevar.invoicerecon.shared.Pagination
 class ApprovalService(
     private val config: AppConfig,
     private val discrepancyService: DiscrepancyService,
+    private val workflowClient: WorkflowClient? = null,
+    private val notificationClient: NotificationClient? = null,
 ) {
 
     private val logger = LoggerFactory.getLogger(ApprovalService::class.java)
@@ -77,10 +84,10 @@ class ApprovalService(
         )
 
         val isAutoApproved = approvalType == ApprovalType.AUTO_APPROVED
+        val approvalId = UUID.randomUUID()
 
-        return newSuspendedTransaction {
+        newSuspendedTransaction {
             val now = Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC)
-            val approvalId = UUID.randomUUID()
 
             val expiresAt = if (!isAutoApproved) {
                 now.plusHours(config.approvalExpiryHours.toLong())
@@ -135,7 +142,22 @@ class ApprovalService(
                 "Approval {} routed as {} for invoice {} (tenant {})",
                 approvalId, approvalType, invoiceId, tenantId,
             )
+        }
 
+        val initialApproval = newSuspendedTransaction {
+            ApprovalTable.selectAll()
+                .where {
+                    (ApprovalTable.id eq approvalId) and
+                        (ApprovalTable.tenantId eq tenantId)
+                }
+                .single()
+                .toApprovalRequest()
+        }
+
+        triggerEcosystemActions(tenantId, invoiceId, initialApproval, approvalType)
+
+        // Re-fetch in case workflow_execution_id was stored
+        return newSuspendedTransaction {
             ApprovalTable.selectAll()
                 .where {
                     (ApprovalTable.id eq approvalId) and
@@ -348,6 +370,72 @@ class ApprovalService(
                 }
                 .single()
                 .toApprovalRequest()
+        }
+    }
+
+    /**
+     * Triggers ecosystem actions after approval routing:
+     *   - Workflow Engine: standard/escalated → trigger workflow
+     *   - Notification Hub: auto-approved/standard/escalated → send event
+     */
+    private suspend fun triggerEcosystemActions(
+        tenantId: UUID,
+        invoiceId: UUID,
+        approval: ApprovalRequest,
+        approvalType: String,
+    ) {
+        // Wire to Workflow Engine for standard/escalated approvals
+        if (config.workflowEngineEnabled &&
+            approvalType in setOf(ApprovalType.STANDARD, ApprovalType.ESCALATED)
+        ) {
+            val workflowId = when (approvalType) {
+                ApprovalType.STANDARD -> config.workflowApprovalId
+                ApprovalType.ESCALATED -> config.workflowEscalationId
+                else -> null
+            }
+            if (workflowId != null && workflowClient != null) {
+                val payload = buildJsonObject {
+                    put("tenant_id", tenantId.toString())
+                    put("invoice_id", invoiceId.toString())
+                    put("approval_id", approval.id)
+                    put("approval_type", approvalType)
+                    put("amount_cents", approval.amountCents)
+                    put("currency", approval.currency)
+                }
+                val executionId = workflowClient.triggerWorkflow(workflowId, payload)
+                if (executionId != null) {
+                    newSuspendedTransaction {
+                        ApprovalTable.update(
+                            where = {
+                                (ApprovalTable.id eq UUID.fromString(approval.id)) and
+                                    (ApprovalTable.tenantId eq tenantId)
+                            }
+                        ) {
+                            it[ApprovalTable.workflowExecutionId] = executionId
+                        }
+                    }
+                    logger.info(
+                        "Workflow triggered for approval {}: execution_id={}",
+                        approval.id, executionId,
+                    )
+                }
+            }
+        }
+
+        // Wire to Notification Hub
+        if (config.notificationHubEnabled && notificationClient != null) {
+            val eventType = when (approvalType) {
+                ApprovalType.AUTO_APPROVED -> "invoice.auto_approved"
+                else -> "invoice.approval_requested"
+            }
+            val payload = buildJsonObject {
+                put("invoice_id", invoiceId.toString())
+                put("approval_id", approval.id)
+                put("approval_type", approvalType)
+                put("amount_cents", approval.amountCents)
+                put("currency", approval.currency)
+            }
+            notificationClient.sendEvent(eventType, tenantId, payload)
         }
     }
 

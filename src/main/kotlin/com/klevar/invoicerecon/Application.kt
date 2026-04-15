@@ -70,6 +70,8 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     configureCors()
     configureCallLogging()
 
+    var ecosystemModule: EcosystemModule? = null
+
     if (initInfrastructure) {
         val dbConfig = DatabaseConfig.init(config)
         val redisConfig = RedisConfig.init(config)
@@ -79,7 +81,7 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         seedDefaultTenant(config)
 
         // Ecosystem clients (HTTP + NATS publishers)
-        val ecosystemModule = EcosystemModule.init(config, natsConfig)
+        ecosystemModule = EcosystemModule.init(config, natsConfig)
 
         // Health checks use real infrastructure
         val healthChecker = DefaultHealthChecker(
@@ -90,9 +92,10 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         )
         healthRoutes(healthChecker)
 
+        val module = ecosystemModule
         environment.monitor.subscribe(ApplicationStopping) {
             logger.info("Application stopping -- closing infrastructure connections")
-            ecosystemModule.close()
+            module.close()
             natsConfig.close()
             redisConfig.close()
             dbConfig.close()
@@ -108,9 +111,20 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     val purchaseOrderService = PurchaseOrderService()
     val goodsReceiptService = GoodsReceiptService()
     val invoiceService = InvoiceService()
-    val matchingEngine = MatchingEngine()
-    val discrepancyService = DiscrepancyService()
-    val approvalService = ApprovalService(config, discrepancyService)
+    val discrepancyService = DiscrepancyService(
+        notificationClient = ecosystemModule?.notificationClient,
+        natsPublisher = ecosystemModule?.natsPublisher,
+    )
+    val matchingEngine = MatchingEngine(
+        natsPublisher = ecosystemModule?.natsPublisher,
+        notificationClient = ecosystemModule?.notificationClient,
+    )
+    val approvalService = ApprovalService(
+        config = config,
+        discrepancyService = discrepancyService,
+        workflowClient = ecosystemModule?.workflowClient,
+        notificationClient = ecosystemModule?.notificationClient,
+    )
 
     routing {
         tenantRoutes(config)
