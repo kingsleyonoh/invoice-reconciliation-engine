@@ -8,7 +8,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toJavaInstant
 import kotlinx.serialization.json.Json
 
-import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.andWhere
@@ -45,30 +44,8 @@ class InvoiceService {
             throw IllegalArgumentException("Invalid vendor ID format")
         }
 
-        // Validate amount totals: subtotal + tax_amount == total_amount (1 cent tolerance)
-        val expectedTotal = request.subtotal + request.taxAmount
-        val totalDiff = kotlin.math.abs(expectedTotal - request.totalAmount)
-        require(totalDiff <= 1) {
-            "Total amount (${request.totalAmount}) does not match " +
-                "subtotal (${request.subtotal}) + tax (${request.taxAmount}) = $expectedTotal"
-        }
-        val hasTaxMismatch = totalDiff == 1L
-
-        // Calculate and validate line totals
-        val lineData = request.lines.map { line ->
-            val qty = BigDecimal(line.quantity)
-            val calculatedLineTotal = qty.multiply(BigDecimal(line.unitPrice)).toLong()
-
-            if (line.lineTotal != null) {
-                val lineDiff = kotlin.math.abs(calculatedLineTotal - line.lineTotal)
-                require(lineDiff <= 1) {
-                    "Line ${line.lineNumber}: line_total (${line.lineTotal}) does not match " +
-                        "quantity (${line.quantity}) * unit_price (${line.unitPrice}) = $calculatedLineTotal"
-                }
-            }
-
-            line to calculatedLineTotal
-        }
+        val hasTaxMismatch = InvoiceValidator.validateTotalAmount(request)
+        val lineData = InvoiceValidator.calculateAndValidateLines(request.lines)
 
         // Validate vendor exists for this tenant
         val vendorExists = newSuspendedTransaction {
@@ -80,31 +57,26 @@ class InvoiceService {
         }
         require(vendorExists) { "Vendor not found for this tenant" }
 
-        // Check for exact duplicate (same tenant + vendor + invoice_number)
-        val existingInvoice = newSuspendedTransaction {
-            InvoiceTable.selectAll()
-                .where {
-                    (InvoiceTable.tenantId eq tenantId) and
-                        (InvoiceTable.vendorId eq vendorUuid) and
-                        (InvoiceTable.invoiceNumber eq request.invoiceNumber.trim())
-                }
-                .singleOrNull()
+        // Check for exact duplicate (query in transaction, throw outside)
+        val existingId = newSuspendedTransaction {
+            InvoiceValidator.findExactDuplicate(tenantId, vendorUuid, request.invoiceNumber)
         }
-        if (existingInvoice != null) {
+        if (existingId != null) {
             throw DuplicateInvoiceException(
-                existingInvoiceId = existingInvoice[InvoiceTable.id].toString(),
+                existingInvoiceId = existingId,
                 message = "Invoice ${request.invoiceNumber} already exists for this vendor",
             )
         }
 
-        // Check for potential duplicate (same vendor + total + date within 7 days)
+        // Check for potential duplicate
         val invoiceDate = LocalDate.parse(request.invoiceDate)
         val potentialDuplicate = newSuspendedTransaction {
-            checkPotentialDuplicate(tenantId, vendorUuid, request.totalAmount, invoiceDate)
+            InvoiceValidator.checkPotentialDuplicate(
+                tenantId, vendorUuid, request.totalAmount, invoiceDate,
+            )
         }
 
-        // Build metadata with potential flags
-        val metadataStr = buildMetadata(request.metadata, hasTaxMismatch)
+        val metadataStr = InvoiceValidator.buildMetadata(request.metadata, hasTaxMismatch)
 
         return newSuspendedTransaction {
             val now = Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC)
@@ -305,51 +277,5 @@ class InvoiceService {
             .map { it.toInvoiceLine() }
 
         return invoiceRow.toInvoice(lines, potentialDuplicate)
-    }
-
-    /**
-     * Checks for potential duplicate: same vendor + total_amount + invoice_date within 7 days.
-     * Returns the existing invoice ID as a warning string, or null if no potential duplicate.
-     */
-    private fun checkPotentialDuplicate(
-        tenantId: UUID,
-        vendorId: UUID,
-        totalAmount: Long,
-        invoiceDate: LocalDate,
-    ): String? {
-        val windowStart = LocalDate.fromEpochDays(invoiceDate.toEpochDays() - 7)
-        val windowEnd = LocalDate.fromEpochDays(invoiceDate.toEpochDays() + 7)
-
-        val match = InvoiceTable.selectAll()
-            .where {
-                (InvoiceTable.tenantId eq tenantId) and
-                    (InvoiceTable.vendorId eq vendorId) and
-                    (InvoiceTable.totalAmount eq totalAmount) and
-                    (InvoiceTable.invoiceDate greaterEq windowStart) and
-                    (InvoiceTable.invoiceDate lessEq windowEnd)
-            }
-            .firstOrNull()
-
-        return match?.let { it[InvoiceTable.id].toString() }
-    }
-
-    /** Builds metadata JSON, injecting flags like tax_mismatch. */
-    private fun buildMetadata(requestMetadata: String?, hasTaxMismatch: Boolean): String {
-        if (!hasTaxMismatch) return requestMetadata ?: "{}"
-
-        // Parse existing metadata and add flag
-        return try {
-            val base = if (requestMetadata.isNullOrBlank()) "{}" else requestMetadata
-            val element = Json.parseToJsonElement(base)
-            val obj = element as kotlinx.serialization.json.JsonObject
-            val parsed = obj.toMutableMap()
-            parsed["tax_mismatch"] = kotlinx.serialization.json.JsonPrimitive(true)
-            Json.encodeToString(
-                kotlinx.serialization.json.JsonObject.serializer(),
-                kotlinx.serialization.json.JsonObject(parsed),
-            )
-        } catch (e: Exception) {
-            """{"tax_mismatch": true}"""
-        }
     }
 }
