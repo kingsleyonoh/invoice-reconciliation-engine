@@ -2,7 +2,7 @@
 .git
 .gitignore
 
-# Gradle
+# Gradle build cache
 .gradle/
 build/
 
@@ -13,14 +13,18 @@ build/
 *.iws
 .vscode/
 
-# Environment
+# Environment secrets
 .env
-.env.local
-.env.*.local
+.env.*
+
+# Test sources
+src/test/
+src/e2eTest/
 
 # Documentation
 docs/
 *.md
+!Dockerfile
 
 # AI workflows
 .agent/
@@ -30,10 +34,12 @@ AGENTS.md
 .cursorrules
 .yolo/
 
-# Docker
+# Docker (don't copy compose/Dockerfile into the build context)
 docker-compose*.yml
-Dockerfile
 
-# OS
+# Node (if any tooling)
+node_modules/
+
+# OS files
 .DS_Store
 Thumbs.db
