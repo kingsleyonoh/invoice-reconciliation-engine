@@ -22,6 +22,8 @@ import com.klevar.invoicerecon.config.configureContentNegotiation
 import com.klevar.invoicerecon.config.configureCors
 import com.klevar.invoicerecon.config.configureStatusPages
 import com.klevar.invoicerecon.config.healthRoutes
+import com.klevar.invoicerecon.purchaseorder.PurchaseOrderService
+import com.klevar.invoicerecon.purchaseorder.purchaseOrderRoutes
 import com.klevar.invoicerecon.vendor.VendorService
 import com.klevar.invoicerecon.vendor.vendorRoutes
 
@@ -85,9 +87,11 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     configureRateLimiting()
 
     val vendorService = VendorService()
+    val purchaseOrderService = PurchaseOrderService()
 
     routing {
         tenantRoutes(config)
         vendorRoutes(vendorService)
+        purchaseOrderRoutes(purchaseOrderService)
     }
 }
