@@ -28,6 +28,7 @@ import com.klevar.invoicerecon.receipt.GoodsReceiptService
 import com.klevar.invoicerecon.receipt.goodsReceiptRoutes
 import com.klevar.invoicerecon.invoice.InvoiceService
 import com.klevar.invoicerecon.invoice.invoiceRoutes
+import com.klevar.invoicerecon.invoice.webhookHandlerRoutes
 import com.klevar.invoicerecon.vendor.VendorService
 import com.klevar.invoicerecon.vendor.vendorRoutes
 
@@ -101,5 +102,6 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         purchaseOrderRoutes(purchaseOrderService)
         goodsReceiptRoutes(goodsReceiptService)
         invoiceRoutes(invoiceService)
+        webhookHandlerRoutes(config)
     }
 }

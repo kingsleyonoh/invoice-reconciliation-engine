@@ -28,6 +28,7 @@ private val TenantKey = AttributeKey<Tenant>("tenant")
 /** Paths that skip authentication. */
 private val PUBLIC_PATHS = setOf(
     "/api/tenants/register",
+    "/api/webhook-handler",
 )
 
 /**

@@ -3,12 +3,18 @@ package com.klevar.invoicerecon.invoice
 import java.util.UUID
 
 import io.ktor.http.*
+import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 
+import kotlinx.serialization.Serializable
+
 import com.klevar.invoicerecon.auth.tenant
+import com.klevar.invoicerecon.config.ErrorDetail
+import com.klevar.invoicerecon.config.ErrorResponse
+import com.klevar.invoicerecon.purchaseorder.CsvImportException
 import com.klevar.invoicerecon.shared.respondBadRequest
 import com.klevar.invoicerecon.shared.respondConflict
 import com.klevar.invoicerecon.shared.respondNotFound
@@ -18,14 +24,74 @@ import com.klevar.invoicerecon.shared.respondNotFound
  *
  * Endpoints:
  * - POST /api/invoices — create invoice with lines
+ * - POST /api/invoices/import — CSV import (multipart)
  * - GET /api/invoices — paginated list with filters
  * - GET /api/invoices/:id — detail with lines + match status
  * - PATCH /api/invoices/:id/status — update status
  *
  * All endpoints require X-API-Key authentication.
  */
-fun Route.invoiceRoutes(invoiceService: InvoiceService) {
+
+/** Response DTO for successful invoice CSV import. */
+@Serializable
+data class InvoiceCsvImportResponse(
+    val imported: Int,
+)
+
+fun Route.invoiceRoutes(
+    invoiceService: InvoiceService,
+    csvImporter: InvoiceCsvImporter = InvoiceCsvImporter(invoiceService),
+) {
     route("/api/invoices") {
+        post("/import") {
+            val tenant = call.tenant()
+            val tenantId = tenant.id
+
+            val multipart = call.receiveMultipart()
+            var fileBytes: ByteArray? = null
+
+            multipart.forEachPart { part ->
+                if (part is PartData.FileItem && part.name == "file") {
+                    fileBytes = part.streamProvider().readBytes()
+                }
+                part.dispose()
+            }
+
+            if (fileBytes == null || fileBytes!!.isEmpty()) {
+                call.respondBadRequest("INVALID_REQUEST", "No file provided or file is empty")
+                return@post
+            }
+
+            try {
+                val result = csvImporter.import(tenantId, fileBytes!!.inputStream())
+                call.respond(HttpStatusCode.OK, InvoiceCsvImportResponse(imported = result.imported))
+            } catch (e: CsvImportException) {
+                val details = e.errors.associate { err ->
+                    "row_${err.row}_${err.field}" to err.message
+                }
+                call.respond(
+                    HttpStatusCode.BadRequest,
+                    ErrorResponse(
+                        ErrorDetail(
+                            code = "IMPORT_FAILED",
+                            message = "CSV import failed with ${e.errors.size} error(s)",
+                            details = details,
+                        )
+                    )
+                )
+            } catch (e: IllegalArgumentException) {
+                call.respond(
+                    HttpStatusCode.BadRequest,
+                    ErrorResponse(
+                        ErrorDetail(
+                            code = "IMPORT_FAILED",
+                            message = e.message ?: "Import failed",
+                        )
+                    )
+                )
+            }
+        }
+
         post {
             val tenant = call.tenant()
             val tenantId = tenant.id
