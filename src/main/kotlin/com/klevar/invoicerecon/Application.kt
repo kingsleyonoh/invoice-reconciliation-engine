@@ -29,6 +29,8 @@ import com.klevar.invoicerecon.receipt.goodsReceiptRoutes
 import com.klevar.invoicerecon.invoice.InvoiceService
 import com.klevar.invoicerecon.invoice.invoiceRoutes
 import com.klevar.invoicerecon.invoice.webhookHandlerRoutes
+import com.klevar.invoicerecon.approval.ApprovalService
+import com.klevar.invoicerecon.approval.approvalRoutes
 import com.klevar.invoicerecon.discrepancy.DiscrepancyService
 import com.klevar.invoicerecon.discrepancy.discrepancyRoutes
 import com.klevar.invoicerecon.matching.MatchingEngine
@@ -101,6 +103,7 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     val invoiceService = InvoiceService()
     val matchingEngine = MatchingEngine()
     val discrepancyService = DiscrepancyService()
+    val approvalService = ApprovalService(config, discrepancyService)
 
     routing {
         tenantRoutes(config)
@@ -111,5 +114,6 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         webhookHandlerRoutes(config)
         matchingRoutes(matchingEngine)
         discrepancyRoutes(discrepancyService)
+        approvalRoutes(approvalService)
     }
 }
