@@ -26,6 +26,8 @@ import com.klevar.invoicerecon.purchaseorder.PurchaseOrderService
 import com.klevar.invoicerecon.purchaseorder.purchaseOrderRoutes
 import com.klevar.invoicerecon.receipt.GoodsReceiptService
 import com.klevar.invoicerecon.receipt.goodsReceiptRoutes
+import com.klevar.invoicerecon.invoice.InvoiceService
+import com.klevar.invoicerecon.invoice.invoiceRoutes
 import com.klevar.invoicerecon.vendor.VendorService
 import com.klevar.invoicerecon.vendor.vendorRoutes
 
@@ -91,11 +93,13 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     val vendorService = VendorService()
     val purchaseOrderService = PurchaseOrderService()
     val goodsReceiptService = GoodsReceiptService()
+    val invoiceService = InvoiceService()
 
     routing {
         tenantRoutes(config)
         vendorRoutes(vendorService)
         purchaseOrderRoutes(purchaseOrderService)
         goodsReceiptRoutes(goodsReceiptService)
+        invoiceRoutes(invoiceService)
     }
 }
