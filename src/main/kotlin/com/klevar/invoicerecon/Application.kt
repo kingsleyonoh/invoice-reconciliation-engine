@@ -38,10 +38,12 @@ import com.klevar.invoicerecon.matching.MatchingEngine
 import com.klevar.invoicerecon.matching.matchingRoutes
 import com.klevar.invoicerecon.reporting.reportRoutes
 import com.klevar.invoicerecon.scheduler.AgingAlertJob
+import com.klevar.invoicerecon.scheduler.ApprovalExpiryJob
 import com.klevar.invoicerecon.scheduler.MatchingJob
 import com.klevar.invoicerecon.scheduler.RagFeedJob
 import com.klevar.invoicerecon.scheduler.ReconFeedJob
 import com.klevar.invoicerecon.scheduler.SchedulerModule
+import com.klevar.invoicerecon.scheduler.StaleRunCleanupJob
 import com.klevar.invoicerecon.stats.statsRoutes
 import com.klevar.invoicerecon.vendor.VendorService
 import com.klevar.invoicerecon.vendor.vendorRoutes
@@ -132,6 +134,21 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
             "rag_feed",
             config.ragFeedCron,
         ) { ragFeedJob.execute() }
+
+        val approvalExpiryJob = ApprovalExpiryJob(
+            notificationClient = ecosystemModule.notificationClient,
+            expiryHours = config.approvalExpiryHours,
+        )
+        scheduler.scheduleAtFixedRate(
+            "approval_expiry",
+            15L * 60_000L,
+        ) { approvalExpiryJob.execute() }
+
+        val staleRunCleanupJob = StaleRunCleanupJob()
+        scheduler.scheduleAtFixedRate(
+            "stale_run_cleanup",
+            5L * 60_000L,
+        ) { staleRunCleanupJob.execute() }
 
         logger.info("Scheduler registered {} jobs", scheduler.registeredJobs().size)
 
