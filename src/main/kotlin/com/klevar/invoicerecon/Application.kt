@@ -37,6 +37,11 @@ import com.klevar.invoicerecon.ecosystem.EcosystemModule
 import com.klevar.invoicerecon.matching.MatchingEngine
 import com.klevar.invoicerecon.matching.matchingRoutes
 import com.klevar.invoicerecon.reporting.reportRoutes
+import com.klevar.invoicerecon.scheduler.AgingAlertJob
+import com.klevar.invoicerecon.scheduler.MatchingJob
+import com.klevar.invoicerecon.scheduler.RagFeedJob
+import com.klevar.invoicerecon.scheduler.ReconFeedJob
+import com.klevar.invoicerecon.scheduler.SchedulerModule
 import com.klevar.invoicerecon.stats.statsRoutes
 import com.klevar.invoicerecon.vendor.VendorService
 import com.klevar.invoicerecon.vendor.vendorRoutes
@@ -92,9 +97,48 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         )
         healthRoutes(healthChecker)
 
+        // Scheduler (background jobs)
+        val scheduler = SchedulerModule()
+        scheduler.start()
+
+        val matchingJobEngine = MatchingEngine(
+            natsPublisher = ecosystemModule.natsPublisher,
+            notificationClient = ecosystemModule.notificationClient,
+        )
+        val matchingJob = MatchingJob(matchingJobEngine)
+        scheduler.scheduleAtFixedRate(
+            "scheduled_matching",
+            config.matchingScheduleMinutes.toLong() * 60_000L,
+        ) { matchingJob.execute() }
+
+        val agingAlertJob = AgingAlertJob(ecosystemModule.notificationClient)
+        scheduler.scheduleCron(
+            "aging_alert",
+            config.agingAlertCron,
+        ) { agingAlertJob.execute() }
+
+        val reconFeedJob = ReconFeedJob(
+            reconClient = ecosystemModule.reconClient,
+            reconInvoiceSourceId = config.reconInvoiceSourceId,
+            reconPoSourceId = config.reconPoSourceId,
+        )
+        scheduler.scheduleCron(
+            "recon_feed",
+            config.reconFeedCron,
+        ) { reconFeedJob.execute() }
+
+        val ragFeedJob = RagFeedJob(ecosystemModule.ragClient)
+        scheduler.scheduleCron(
+            "rag_feed",
+            config.ragFeedCron,
+        ) { ragFeedJob.execute() }
+
+        logger.info("Scheduler registered {} jobs", scheduler.registeredJobs().size)
+
         val module = ecosystemModule
         environment.monitor.subscribe(ApplicationStopping) {
             logger.info("Application stopping -- closing infrastructure connections")
+            scheduler.stop()
             module.close()
             natsConfig.close()
             redisConfig.close()
