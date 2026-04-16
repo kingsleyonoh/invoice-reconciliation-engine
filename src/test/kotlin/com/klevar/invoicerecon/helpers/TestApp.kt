@@ -24,6 +24,7 @@ fun testAppConfig(
     port = 0,
     host = "0.0.0.0",
     logLevel = "DEBUG",
+    allowedOrigins = "",
     databaseUrl = databaseUrl,
     databaseUser = databaseUser,
     databasePassword = databasePassword,

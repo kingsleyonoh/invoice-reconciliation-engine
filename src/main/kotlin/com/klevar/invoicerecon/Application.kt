@@ -20,6 +20,7 @@ import com.klevar.invoicerecon.config.RedisConfig
 import com.klevar.invoicerecon.config.configureCallLogging
 import com.klevar.invoicerecon.config.configureContentNegotiation
 import com.klevar.invoicerecon.config.configureCors
+import com.klevar.invoicerecon.config.configureRequestId
 import com.klevar.invoicerecon.config.configureStatusPages
 import com.klevar.invoicerecon.config.healthRoutes
 import com.klevar.invoicerecon.purchaseorder.PurchaseOrderService
@@ -27,6 +28,7 @@ import com.klevar.invoicerecon.purchaseorder.purchaseOrderRoutes
 import com.klevar.invoicerecon.receipt.GoodsReceiptService
 import com.klevar.invoicerecon.receipt.goodsReceiptRoutes
 import com.klevar.invoicerecon.invoice.InvoiceService
+import com.klevar.invoicerecon.invoice.VendorResolver
 import com.klevar.invoicerecon.invoice.invoiceRoutes
 import com.klevar.invoicerecon.invoice.webhookHandlerRoutes
 import com.klevar.invoicerecon.approval.ApprovalService
@@ -72,9 +74,10 @@ fun main() {
  *   Set to false in test mode when using in-process test client without real services.
  */
 fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
+    configureRequestId()
     configureContentNegotiation()
     configureStatusPages()
-    configureCors()
+    configureCors(config)
     configureCallLogging()
 
     var ecosystemModule: EcosystemModule? = null
@@ -187,6 +190,7 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
     val purchaseOrderService = PurchaseOrderService()
     val goodsReceiptService = GoodsReceiptService()
     val invoiceService = InvoiceService()
+    val vendorResolver = VendorResolver(vendorService)
     val discrepancyService = DiscrepancyService(
         notificationClient = ecosystemModule?.notificationClient,
         natsPublisher = ecosystemModule?.natsPublisher,
@@ -210,7 +214,7 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         purchaseOrderRoutes(purchaseOrderService)
         goodsReceiptRoutes(goodsReceiptService)
         invoiceRoutes(invoiceService)
-        webhookHandlerRoutes(config)
+        webhookHandlerRoutes(config, invoiceService, vendorResolver)
         matchingRoutes(matchingEngine)
         discrepancyRoutes(discrepancyService)
         approvalRoutes(approvalService)

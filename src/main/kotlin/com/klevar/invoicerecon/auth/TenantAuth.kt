@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory
 
 import com.klevar.invoicerecon.config.ErrorDetail
 import com.klevar.invoicerecon.config.ErrorResponse
+import com.klevar.invoicerecon.config.requestId
 
 /**
  * X-API-Key authentication plugin for Ktor.
@@ -25,9 +26,14 @@ import com.klevar.invoicerecon.config.ErrorResponse
 private val logger = LoggerFactory.getLogger("TenantAuth")
 private val TenantKey = AttributeKey<Tenant>("tenant")
 
-/** Paths that skip authentication. */
+/** Exact paths that skip authentication. */
 private val PUBLIC_PATHS = setOf(
     "/api/tenants/register",
+)
+
+/** Path prefixes that skip authentication (for variable path segments). */
+private val PUBLIC_PATH_PREFIXES = listOf(
+    "/api/webhook-handler/",
     "/api/webhook-handler",
 )
 
@@ -94,6 +100,7 @@ fun Application.configureTenantAuth() {
 
         // Skip public paths
         if (path in PUBLIC_PATHS) return@intercept
+        if (PUBLIC_PATH_PREFIXES.any { path.startsWith(it) }) return@intercept
 
         val apiKey = call.request.header("X-API-Key")
         if (apiKey.isNullOrBlank()) {
@@ -101,7 +108,11 @@ fun Application.configureTenantAuth() {
             call.respond(
                 HttpStatusCode.Unauthorized,
                 ErrorResponse(
-                    ErrorDetail(code = "UNAUTHORIZED", message = "Missing X-API-Key header")
+                    ErrorDetail(
+                        code = "UNAUTHORIZED",
+                        message = "Missing X-API-Key header",
+                        requestId = call.requestId(),
+                    )
                 )
             )
             finish()
@@ -116,7 +127,11 @@ fun Application.configureTenantAuth() {
             call.respond(
                 HttpStatusCode.Unauthorized,
                 ErrorResponse(
-                    ErrorDetail(code = "UNAUTHORIZED", message = "Invalid or inactive API key")
+                    ErrorDetail(
+                        code = "UNAUTHORIZED",
+                        message = "Invalid or inactive API key",
+                        requestId = call.requestId(),
+                    )
                 )
             )
             finish()
