@@ -11,6 +11,8 @@ import kotlinx.serialization.json.put
 
 import org.slf4j.LoggerFactory
 
+import com.klevar.invoicerecon.approval.ApprovalService
+import com.klevar.invoicerecon.discrepancy.DiscrepancyService
 import com.klevar.invoicerecon.ecosystem.NatsPublisher
 import com.klevar.invoicerecon.ecosystem.NotificationClient
 import com.klevar.invoicerecon.invoice.InvoiceStatus
@@ -38,8 +40,12 @@ class MatchingEngine(
     private val maxInvoicesPerRun: Int = DEFAULT_MAX_INVOICES,
     private val natsPublisher: NatsPublisher? = null,
     private val notificationClient: NotificationClient? = null,
+    private val discrepancyService: DiscrepancyService? = null,
+    private val approvalService: ApprovalService? = null,
 ) {
     private val logger = LoggerFactory.getLogger(MatchingEngine::class.java)
+
+    private val postProcessor = MatchingPostProcessor(discrepancyService, approvalService)
 
     /**
      * Main entry point for running the matching engine.
@@ -216,6 +222,17 @@ class MatchingEngine(
                 matchedCount, unmatchedCount, discrepancies.size,
             )
         }
+
+        // Persist discrepancies, escalate severe ones, and route for approval.
+        // No-op when services are not wired (e.g., unit tests). Errors are
+        // caught inside the post-processor so one bad invoice cannot fail
+        // an entire match run.
+        postProcessor.process(
+            tenantId = tenantId,
+            invoiceId = invoice.id,
+            detected = discrepancies,
+            overallConfidence = confidenceScore.overall,
+        )
 
         return InvoiceMatchResult(
             linesMatched = matchedCount,

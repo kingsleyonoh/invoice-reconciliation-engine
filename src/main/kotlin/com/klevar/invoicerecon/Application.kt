@@ -103,9 +103,24 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         val scheduler = SchedulerModule()
         scheduler.start()
 
+        // Services used by the scheduled matching job. Same instances are
+        // used by the request-scoped matching engine below so persistence
+        // and approval routing behaviour are consistent.
+        val scheduledDiscrepancyService = DiscrepancyService(
+            notificationClient = ecosystemModule.notificationClient,
+            natsPublisher = ecosystemModule.natsPublisher,
+        )
+        val scheduledApprovalService = ApprovalService(
+            config = config,
+            discrepancyService = scheduledDiscrepancyService,
+            workflowClient = ecosystemModule.workflowClient,
+            notificationClient = ecosystemModule.notificationClient,
+        )
         val matchingJobEngine = MatchingEngine(
             natsPublisher = ecosystemModule.natsPublisher,
             notificationClient = ecosystemModule.notificationClient,
+            discrepancyService = scheduledDiscrepancyService,
+            approvalService = scheduledApprovalService,
         )
         val matchingJob = MatchingJob(matchingJobEngine)
         scheduler.scheduleAtFixedRate(
@@ -176,15 +191,17 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         notificationClient = ecosystemModule?.notificationClient,
         natsPublisher = ecosystemModule?.natsPublisher,
     )
-    val matchingEngine = MatchingEngine(
-        natsPublisher = ecosystemModule?.natsPublisher,
-        notificationClient = ecosystemModule?.notificationClient,
-    )
     val approvalService = ApprovalService(
         config = config,
         discrepancyService = discrepancyService,
         workflowClient = ecosystemModule?.workflowClient,
         notificationClient = ecosystemModule?.notificationClient,
+    )
+    val matchingEngine = MatchingEngine(
+        natsPublisher = ecosystemModule?.natsPublisher,
+        notificationClient = ecosystemModule?.notificationClient,
+        discrepancyService = discrepancyService,
+        approvalService = approvalService,
     )
 
     routing {

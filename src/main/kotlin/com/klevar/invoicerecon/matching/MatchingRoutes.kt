@@ -67,7 +67,7 @@ fun Route.matchingRoutes(matchingEngine: MatchingEngine) {
             )
 
             call.respond(
-                HttpStatusCode.Created,
+                HttpStatusCode.OK,
                 TriggerMatchResponse(matchRunId = result.matchRunId.toString()),
             )
         }

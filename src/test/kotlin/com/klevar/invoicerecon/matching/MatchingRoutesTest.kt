@@ -25,8 +25,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+import com.klevar.invoicerecon.approval.ApprovalTable
 import com.klevar.invoicerecon.auth.TenantTable
 import com.klevar.invoicerecon.auth.hashApiKey
+import com.klevar.invoicerecon.discrepancy.DiscrepancyTable
 import com.klevar.invoicerecon.helpers.DatabaseTest
 import com.klevar.invoicerecon.helpers.authIntegrationTest
 import com.klevar.invoicerecon.invoice.InvoiceLineTable
@@ -60,9 +62,12 @@ class MatchingRoutesTest : DatabaseTest() {
                 TenantTable, VendorTable, PurchaseOrderTable,
                 PurchaseOrderLineTable, GoodsReceiptTable,
                 GoodsReceiptLineTable, InvoiceTable, InvoiceLineTable,
-                MatchRunTable, MatchResultTable, AuditLogTable,
+                MatchRunTable, MatchResultTable, DiscrepancyTable,
+                ApprovalTable, AuditLogTable,
             )
             AuditLogTable.deleteAll()
+            ApprovalTable.deleteAll()
+            DiscrepancyTable.deleteAll()
             MatchResultTable.deleteAll()
             MatchRunTable.deleteAll()
             GoodsReceiptLineTable.deleteAll()
@@ -162,7 +167,7 @@ class MatchingRoutesTest : DatabaseTest() {
     inner class PostMatchRun {
 
         @Test
-        fun `POST match run returns 201 with match_run_id`() = authIntegrationTest { client ->
+        fun `POST match run returns 200 with match_run_id`() = authIntegrationTest { client ->
             val (_, invId, _) = insertTestData()
 
             val response = client.post("/api/match/run") {
@@ -171,7 +176,7 @@ class MatchingRoutesTest : DatabaseTest() {
                 setBody("""{"invoice_ids":["$invId"]}""")
             }
 
-            assertEquals(HttpStatusCode.Created, response.status)
+            assertEquals(HttpStatusCode.OK, response.status)
             val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
             assertNotNull(body["match_run_id"])
         }
@@ -186,7 +191,7 @@ class MatchingRoutesTest : DatabaseTest() {
                 setBody("{}")
             }
 
-            assertEquals(HttpStatusCode.Created, response.status)
+            assertEquals(HttpStatusCode.OK, response.status)
         }
 
         @Test

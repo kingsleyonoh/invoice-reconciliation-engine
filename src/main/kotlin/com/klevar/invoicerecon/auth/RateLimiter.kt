@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.plugins.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 
@@ -103,6 +104,22 @@ fun clearRateLimitState() {
 }
 
 /**
+ * Returns a stable rate-limit key for the caller's remote IP.
+ *
+ * Falls back to the constant "anonymous" when the remote host is blank
+ * or unresolvable so that rate limits still apply globally rather than
+ * creating a fresh bucket per request.
+ */
+internal fun remoteIpKey(call: ApplicationCall): String {
+    val remote = try {
+        call.request.origin.remoteHost
+    } catch (_: Exception) {
+        null
+    }
+    return if (remote.isNullOrBlank()) "anonymous" else "ip:$remote"
+}
+
+/**
  * Installs rate limiting as a Ktor phase interceptor.
  *
  * Must be called AFTER configureTenantAuth() so that tenant is
@@ -121,19 +138,21 @@ fun Application.configureRateLimiting() {
         val method = call.request.httpMethod
         val category = classifyRequest(method, path)
 
-        // For register (public endpoint), use "global" key.
-        // For authenticated endpoints, use tenant ID.
-        val tenantKey = if (category == "register") {
-            "global"
+        // For register (public, no tenant yet), key by remote IP so each
+        // client is limited independently. Falls back to "anonymous" when
+        // the remote host is unavailable (ensures a global ceiling).
+        // For authenticated endpoints, key by tenant ID.
+        val rateKey = if (category == "register") {
+            remoteIpKey(call)
         } else {
             try {
                 call.tenant().id.toString()
             } catch (_: Exception) {
-                "global"
+                "anonymous:${remoteIpKey(call)}"
             }
         }
 
-        val compositeKey = "$tenantKey:$category"
+        val compositeKey = "$rateKey:$category"
         val retryAfter = checkRateLimit(
             compositeKey,
             category,
