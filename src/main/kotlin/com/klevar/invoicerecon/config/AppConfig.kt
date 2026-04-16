@@ -9,6 +9,7 @@ data class AppConfig(
     val port: Int,
     val host: String,
     val logLevel: String,
+    val allowedOrigins: String,
 
     // Database
     val databaseUrl: String,
@@ -84,6 +85,7 @@ data class AppConfig(
                 port = env("PORT", "8080").toInt(),
                 host = env("HOST", "0.0.0.0"),
                 logLevel = env("LOG_LEVEL", "INFO"),
+                allowedOrigins = env("ALLOWED_ORIGINS", ""),
 
                 // Database
                 databaseUrl = envRequired("DATABASE_URL"),
