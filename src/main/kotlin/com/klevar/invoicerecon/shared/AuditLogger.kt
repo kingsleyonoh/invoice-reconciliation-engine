@@ -7,6 +7,8 @@ import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.kotlin.datetime.timestampWithTimeZone
 
+import com.klevar.invoicerecon.shared.jsonbText
+
 import kotlinx.datetime.Clock
 import kotlinx.datetime.toJavaInstant
 
@@ -26,9 +28,9 @@ object AuditLogTable : Table("audit_log") {
     val entityId: Column<UUID> = uuid("entity_id")
     val action: Column<String> = varchar("action", 50)
     val actor: Column<String?> = varchar("actor", 255).nullable()
-    val oldValues: Column<String?> = text("old_values").nullable()
-    val newValues: Column<String?> = text("new_values").nullable()
-    val metadata: Column<String?> = text("metadata").nullable()
+    val oldValues: Column<String?> = jsonbText("old_values").nullable()
+    val newValues: Column<String?> = jsonbText("new_values").nullable()
+    val metadata: Column<String?> = jsonbText("metadata").nullable()
     val createdAt = timestampWithTimeZone("created_at")
         .clientDefault { Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC) }
 

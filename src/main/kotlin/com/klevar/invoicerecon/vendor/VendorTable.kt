@@ -6,6 +6,8 @@ import org.jetbrains.exposed.sql.Column
 import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.kotlin.datetime.timestampWithTimeZone
 
+import com.klevar.invoicerecon.shared.jsonbText
+
 import kotlinx.datetime.Clock
 import kotlinx.datetime.toJavaInstant
 import kotlinx.serialization.SerialName
@@ -26,7 +28,7 @@ object VendorTable : Table("vendors") {
     val taxId: Column<String?> = varchar("tax_id", 50).nullable()
     val defaultCurrency: Column<String> = varchar("default_currency", 3).default("EUR")
     val paymentTermsDays: Column<Int> = integer("payment_terms_days").default(30)
-    val metadata: Column<String> = text("metadata").default("{}")
+    val metadata: Column<String> = jsonbText("metadata").default("{}")
     val isActive: Column<Boolean> = bool("is_active").default(true)
     val createdAt = timestampWithTimeZone("created_at")
         .clientDefault { Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC) }

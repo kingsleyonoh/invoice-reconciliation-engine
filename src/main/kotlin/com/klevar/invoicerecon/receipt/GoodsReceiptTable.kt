@@ -8,6 +8,8 @@ import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.kotlin.datetime.date
 import org.jetbrains.exposed.sql.kotlin.datetime.timestampWithTimeZone
 
+import com.klevar.invoicerecon.shared.jsonbText
+
 import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toJavaInstant
@@ -30,7 +32,7 @@ object GoodsReceiptTable : Table("goods_receipts") {
     val receivedDate: Column<LocalDate> = date("received_date")
     val receivedBy: Column<String?> = varchar("received_by", 255).nullable()
     val notes: Column<String?> = text("notes").nullable()
-    val metadata: Column<String> = text("metadata").default("{}")
+    val metadata: Column<String> = jsonbText("metadata").default("{}")
     val createdAt = timestampWithTimeZone("created_at")
         .clientDefault { Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC) }
     val updatedAt = timestampWithTimeZone("updated_at")

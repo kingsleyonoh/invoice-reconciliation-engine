@@ -11,6 +11,8 @@ import kotlinx.datetime.toJavaInstant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+import com.klevar.invoicerecon.shared.jsonbText
+
 /**
  * Exposed table definition for the tenants table.
  *
@@ -23,7 +25,7 @@ object TenantTable : Table("tenants") {
     val apiKeyHash: Column<String> = varchar("api_key_hash", 255).uniqueIndex()
     val apiKeyPrefix: Column<String> = varchar("api_key_prefix", 12)
     val isActive: Column<Boolean> = bool("is_active").default(true)
-    val settings: Column<String> = text("settings").default("{}")
+    val settings: Column<String> = jsonbText("settings").default("{}")
     val createdAt = timestampWithTimeZone("created_at")
         .clientDefault { Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC) }
     val updatedAt = timestampWithTimeZone("updated_at")

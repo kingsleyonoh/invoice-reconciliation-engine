@@ -7,6 +7,8 @@ import org.jetbrains.exposed.sql.Column
 import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.kotlin.datetime.timestampWithTimeZone
 
+import com.klevar.invoicerecon.shared.jsonbText
+
 import kotlinx.datetime.Clock
 import kotlinx.datetime.toJavaInstant
 import kotlinx.serialization.SerialName
@@ -54,7 +56,7 @@ object MatchResultTable : Table("match_results") {
     val receiptLineId: Column<UUID?> = uuid("receipt_line_id").nullable()
     val matchType: Column<String> = varchar("match_type", 20)
     val confidence: Column<BigDecimal> = decimal("confidence", 4, 3)
-    val scoreBreakdown: Column<String> = text("score_breakdown")
+    val scoreBreakdown: Column<String> = jsonbText("score_breakdown")
     val quantityDelta: Column<BigDecimal> = decimal("quantity_delta", 12, 4)
         .default(BigDecimal.ZERO)
     val priceDelta: Column<Long> = long("price_delta").default(0L)
