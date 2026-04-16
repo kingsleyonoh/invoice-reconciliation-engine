@@ -20,7 +20,7 @@ services:
     environment:
       POSTGRES_DB: invoice_recon
       POSTGRES_USER: invoice_recon
-      POSTGRES_PASSWORD: changeme
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
