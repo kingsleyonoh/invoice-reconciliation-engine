@@ -6,6 +6,7 @@ import io.ktor.server.response.*
 
 import com.klevar.invoicerecon.config.ErrorDetail
 import com.klevar.invoicerecon.config.ErrorResponse
+import com.klevar.invoicerecon.config.requestId
 
 /**
  * Standard error response helpers.
@@ -30,7 +31,7 @@ suspend fun ApplicationCall.respondBadRequest(
 ) {
     respond(
         HttpStatusCode.BadRequest,
-        ErrorResponse(ErrorDetail(code = code, message = message, details = details))
+        ErrorResponse(ErrorDetail(code = code, message = message, requestId = requestId(), details = details))
     )
 }
 
@@ -44,7 +45,7 @@ suspend fun ApplicationCall.respondNotFound(
 ) {
     respond(
         HttpStatusCode.NotFound,
-        ErrorResponse(ErrorDetail(code = code, message = message, details = details))
+        ErrorResponse(ErrorDetail(code = code, message = message, requestId = requestId(), details = details))
     )
 }
 
@@ -58,7 +59,7 @@ suspend fun ApplicationCall.respondConflict(
 ) {
     respond(
         HttpStatusCode.Conflict,
-        ErrorResponse(ErrorDetail(code = code, message = message, details = details))
+        ErrorResponse(ErrorDetail(code = code, message = message, requestId = requestId(), details = details))
     )
 }
 
@@ -72,7 +73,7 @@ suspend fun ApplicationCall.respondForbidden(
 ) {
     respond(
         HttpStatusCode.Forbidden,
-        ErrorResponse(ErrorDetail(code = code, message = message, details = details))
+        ErrorResponse(ErrorDetail(code = code, message = message, requestId = requestId(), details = details))
     )
 }
 
@@ -85,7 +86,7 @@ suspend fun ApplicationCall.respondUnauthorized(
 ) {
     respond(
         HttpStatusCode.Unauthorized,
-        ErrorResponse(ErrorDetail(code = code, message = message))
+        ErrorResponse(ErrorDetail(code = code, message = message, requestId = requestId()))
     )
 }
 
@@ -102,6 +103,7 @@ suspend fun ApplicationCall.respondValidationError(
             ErrorDetail(
                 code = "VALIDATION_ERROR",
                 message = message,
+                requestId = requestId(),
                 details = fieldErrors,
             )
         )

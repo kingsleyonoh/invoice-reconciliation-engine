@@ -5,15 +5,23 @@ import io.ktor.server.application.*
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.response.*
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
 
 private val logger = LoggerFactory.getLogger("StatusPages")
 
+/**
+ * Canonical error body. Every API error uses this shape.
+ *
+ * [requestId] is populated when available so clients and operators can
+ * correlate a failing call with server logs.
+ */
 @Serializable
 data class ErrorDetail(
     val code: String,
     val message: String,
+    @SerialName("request_id") val requestId: String? = null,
     val details: Map<String, String>? = null,
 )
 
@@ -32,6 +40,7 @@ fun Application.configureStatusPages() {
                     ErrorDetail(
                         code = "BAD_REQUEST",
                         message = cause.message ?: "Invalid request",
+                        requestId = call.requestId(),
                     )
                 )
             )
@@ -45,6 +54,7 @@ fun Application.configureStatusPages() {
                     ErrorDetail(
                         code = "CONFLICT",
                         message = cause.message ?: "Resource state conflict",
+                        requestId = call.requestId(),
                     )
                 )
             )
@@ -58,6 +68,7 @@ fun Application.configureStatusPages() {
                     ErrorDetail(
                         code = "NOT_FOUND",
                         message = cause.message ?: "Resource not found",
+                        requestId = call.requestId(),
                     )
                 )
             )
@@ -71,6 +82,7 @@ fun Application.configureStatusPages() {
                     ErrorDetail(
                         code = "INTERNAL_ERROR",
                         message = "An unexpected error occurred",
+                        requestId = call.requestId(),
                     )
                 )
             )
@@ -83,6 +95,7 @@ fun Application.configureStatusPages() {
                     ErrorDetail(
                         code = "NOT_FOUND",
                         message = "The requested resource was not found",
+                        requestId = call.requestId(),
                     )
                 )
             )
