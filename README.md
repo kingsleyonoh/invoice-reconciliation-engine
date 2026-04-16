@@ -267,4 +267,6 @@ docker compose -f docker-compose.prod.yml up -d
 
 Set the environment variables listed in **Setup → Environment** on the server (as a `.env` file next to `docker-compose.prod.yml`) before starting. `docker-compose.prod.yml` uses `${VAR}` references for every secret — no values are baked into the file.
 
-<!-- THEATRE_LINK -->
+---
+
+Full case study, architectural breakdown, and engineering deep-dive at [kingsleyonoh.com/projects/invoice-reconciliation-engine](https://www.kingsleyonoh.com/projects/invoice-reconciliation-engine)
