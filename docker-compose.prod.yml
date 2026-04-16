@@ -1,0 +1,144 @@
+services:
+  app:
+    image: ghcr.io/kingsleyonoh/invoice-reconciliation-engine:latest
+    container_name: invoice-recon-app
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      PORT: 8080
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      KTOR_DEVELOPMENT: ${KTOR_DEVELOPMENT:-false}
+      DATABASE_URL: postgresql://postgres:5432/invoice_recon
+      DATABASE_USER: ${DATABASE_USER}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      DATABASE_MAX_POOL_SIZE: ${DATABASE_MAX_POOL_SIZE:-20}
+      REDIS_URL: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      NATS_URL: nats://nats:4222
+      NATS_ENABLED: ${NATS_ENABLED:-true}
+      SELF_REGISTRATION_ENABLED: ${SELF_REGISTRATION_ENABLED:-false}
+      DEFAULT_TENANT_NAME: ${DEFAULT_TENANT_NAME:-Default}
+      MATCH_CONFIDENCE_AUTO_APPROVE: ${MATCH_CONFIDENCE_AUTO_APPROVE:-0.95}
+      MATCH_CONFIDENCE_REVIEW: ${MATCH_CONFIDENCE_REVIEW:-0.70}
+      AMOUNT_TOLERANCE_PERCENT: ${AMOUNT_TOLERANCE_PERCENT:-0.005}
+      QUANTITY_TOLERANCE_PERCENT: ${QUANTITY_TOLERANCE_PERCENT:-0.02}
+      DATE_TOLERANCE_DAYS: ${DATE_TOLERANCE_DAYS:-3}
+      PO_LOOKUP_DAYS: ${PO_LOOKUP_DAYS:-90}
+      HIGH_SEVERITY_THRESHOLD_CENTS: ${HIGH_SEVERITY_THRESHOLD_CENTS:-100000}
+      CRITICAL_SEVERITY_THRESHOLD_CENTS: ${CRITICAL_SEVERITY_THRESHOLD_CENTS:-1000000}
+      APPROVAL_EXPIRY_HOURS: ${APPROVAL_EXPIRY_HOURS:-168}
+      AUTO_APPROVE_BELOW_CENTS: ${AUTO_APPROVE_BELOW_CENTS:-10000}
+      NOTIFICATION_HUB_ENABLED: ${NOTIFICATION_HUB_ENABLED:-false}
+      NOTIFICATION_HUB_URL: ${NOTIFICATION_HUB_URL}
+      NOTIFICATION_HUB_API_KEY: ${NOTIFICATION_HUB_API_KEY}
+      WORKFLOW_ENGINE_ENABLED: ${WORKFLOW_ENGINE_ENABLED:-false}
+      WORKFLOW_ENGINE_URL: ${WORKFLOW_ENGINE_URL}
+      WORKFLOW_ENGINE_API_KEY: ${WORKFLOW_ENGINE_API_KEY}
+      WORKFLOW_APPROVAL_ID: ${WORKFLOW_APPROVAL_ID}
+      WORKFLOW_ESCALATION_ID: ${WORKFLOW_ESCALATION_ID}
+      RECON_ENGINE_ENABLED: ${RECON_ENGINE_ENABLED:-false}
+      RECON_ENGINE_URL: ${RECON_ENGINE_URL}
+      RECON_ENGINE_API_KEY: ${RECON_ENGINE_API_KEY}
+      RECON_INVOICE_SOURCE_ID: ${RECON_INVOICE_SOURCE_ID}
+      RECON_PO_SOURCE_ID: ${RECON_PO_SOURCE_ID}
+      RAG_PLATFORM_ENABLED: ${RAG_PLATFORM_ENABLED:-false}
+      RAG_PLATFORM_URL: ${RAG_PLATFORM_URL}
+      RAG_PLATFORM_API_KEY: ${RAG_PLATFORM_API_KEY}
+      WEBHOOK_HANDLER_SECRET: ${WEBHOOK_HANDLER_SECRET}
+      MATCHING_SCHEDULE_MINUTES: ${MATCHING_SCHEDULE_MINUTES:-30}
+      AGING_ALERT_CRON: ${AGING_ALERT_CRON:-0 8 * * *}
+      RECON_FEED_CRON: ${RECON_FEED_CRON:-0 2 * * *}
+      RAG_FEED_CRON: ${RAG_FEED_CRON:-0 3 * * *}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks:
+      - internal
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.invoice-recon.rule=Host(`invoices.kingsleyonoh.com`)"
+      - "traefik.http.routers.invoice-recon.entrypoints=websecure"
+      - "traefik.http.routers.invoice-recon.tls.certresolver=letsencrypt"
+      - "traefik.http.services.invoice-recon.loadbalancer.server.port=8080"
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+          cpus: '1.0'
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: invoice-recon-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: invoice_recon
+      POSTGRES_USER: ${DATABASE_USER}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: '0.75'
+
+  redis:
+    image: redis:7-alpine
+    container_name: invoice-recon-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redisdata:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: '0.5'
+
+  nats:
+    image: nats:2-alpine
+    container_name: invoice-recon-nats
+    restart: unless-stopped
+    command: ["--jetstream", "--store_dir", "/data"]
+    volumes:
+      - natsdata:/data
+    networks:
+      - internal
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: '0.5'
+
+volumes:
+  pgdata:
+  redisdata:
+  natsdata:
+
+networks:
+  internal:
+    driver: bridge
+  traefik:
+    external: true

@@ -1,0 +1,45 @@
+# Git
+.git
+.gitignore
+
+# Gradle build cache
+.gradle/
+build/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Environment secrets
+.env
+.env.*
+
+# Test sources
+src/test/
+src/e2eTest/
+
+# Documentation
+docs/
+*.md
+!Dockerfile
+
+# AI workflows
+.agent/
+.claude/
+CLAUDE.md
+AGENTS.md
+.cursorrules
+.yolo/
+
+# Docker (don't copy compose/Dockerfile into the build context)
+docker-compose*.yml
+
+# Node (if any tooling)
+node_modules/
+
+# OS files
+.DS_Store
+Thumbs.db

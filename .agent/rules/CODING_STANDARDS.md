@@ -28,6 +28,7 @@ If your task touches any of the domains below, **also read the corresponding rul
 
 | When working on... | Also read |
 |--------------------|-----------|
+| Kotlin / Ktor / Exposed / financial domain | `.agent/rules/kotlin_ktor_rules.md` |
 | Authentication / sessions / permissions | `.agent/rules/auth_rules.md` (if exists) |
 | Database / migrations / queries | `.agent/rules/db_rules.md` (if exists) |
 | Background jobs / queues / scheduling | `.agent/rules/jobs_rules.md` (if exists) |
@@ -40,28 +41,12 @@ If your task touches any of the domains below, **also read the corresponding rul
 You have a vast library of specialized skills available. **Use them proactively** — don't wing it when a skill exists for the task.
 
 ### How Skill Selection Works
-1. **Before starting any implementation task**, mentally scan your available skills for matches.
+1. Before starting any task, scan available skills for matches.
 2. If a relevant skill exists, **read its SKILL.md first**, then follow its guidance.
-3. **Announce your choice**: *"I am invoking the [skill-name] skill to ensure this follows best practices."*
-4. When multiple skills could apply, invoke the most specific one (e.g., `react-patterns` over `frontend-design` for a React component).
+3. **Announce your choice**: *"Using skill: [skill-name] for this task."*
+4. When multiple skills could apply, invoke the most specific one.
 5. **When in doubt, invoke the skill.** Reading a SKILL.md costs 30 seconds. Getting it wrong costs hours.
-
-### When to Invoke Skills (Non-Negotiable)
-- **Building with a specific framework/library** → find the matching skill (React, Next.js, Django, FastAPI, etc.)
-- **Touching security** (auth, input validation, secrets, API exposure) → invoke a security skill
-- **Writing tests** → invoke the testing skill for your language/framework
-- **Designing a database schema or API** → invoke the design/architecture skill
-- **Debugging a bug** → invoke `systematic-debugging` before guessing
-- **Deploying or containerizing** → invoke the deployment skill for your platform
-- **Integrating a payment provider, email service, or external API** → check for a dedicated skill first
-- **Working with AI/LLM features** → invoke the relevant AI skill (RAG, agents, prompts)
-- **Writing documentation** → invoke the documentation skill for the format you need
-- **Unfamiliar domain or new library** → research skill first, then build
-
-### What NOT to Do
-- ❌ Skip skills because "I already know this" — the skill may have guardrails you'd miss
-- ❌ Hardcode patterns from memory when a skill has the latest best practices
-- ❌ Use a generic approach when a project-specific skill exists
+6. Never skip skills because "I already know this" — the skill may have guardrails you'd miss.
 
 ## Git Commit Convention
 
@@ -102,11 +87,11 @@ chore(workflows): add sprint velocity to resume workflow
 - If you think something SHOULD be added, ASK the user first. Never add it silently.
 
 ### No Phantom Dependencies
-- **NEVER import a package that isn't in the dependency file** (requirements.txt / package.json / etc). Add it FIRST, then use it.
-- Before using any library method, **verify it exists** in that version. Don't hallucinate API methods.
+- **NEVER import a package that isn't in `build.gradle.kts`.** Add it FIRST, then use it.
+- Before using any library method, **verify it exists** in that version.
 
 ### No Placeholder Code
-- **NEVER write `# TODO`, `pass`, `...`, or `NotImplementedError`** as final code. Every function must be fully implemented before marking the task done.
+- **NEVER write `TODO`, `NotImplementedError`, or `throw UnsupportedOperationException()`** as final code. Every function must be fully implemented.
 
 ### No Hallucinated APIs
 - Before calling any external library method, **verify the method exists** by checking docs or the installed package.
@@ -114,7 +99,7 @@ chore(workflows): add sprint velocity to resume workflow
 
 ### No Silent Failures
 - **NEVER write code that swallows errors silently.** Every `except`/`catch` block must either re-raise, log, or return a meaningful error.
-- `except: pass` / `catch {}` is permanently BANNED.
+- Empty `catch { }` blocks are permanently BANNED.
 
 ### No Over-Engineering
 - Match the spec's complexity level. No abstractions without 2+ concrete implementations.
@@ -125,18 +110,15 @@ chore(workflows): add sprint velocity to resume workflow
 - **NEVER say "this follows the spec" without having read the relevant section** in this session.
 - If you haven't read a file in this conversation, you don't know what's in it. Read it first.
 
-### Respect .gitignore (CRITICAL — Prevents Accidental Exposure)
-- **NEVER run `git add -f` on ANY file.** If a file is gitignored, it is gitignored ON PURPOSE.
-- `docs/progress.md`, `docs/build-journal.md`, `docs/architect_journal.md`, `.agent/workflows/`, `.agent/guides/`, `.agent/agents/`, `.agent/.last-sync`, `.yolo/`, and PRD files are LOCAL working files. They must NEVER be committed.
-- **Proprietary files are tracked during development** so all platforms can reference them. `.gitignore` has commented-out entries marked `⚠️ TRACKED DURING DEV` — this is the default. Run `/prepare-public` before making the repo public.
-- If `git status` doesn't show a file as staged after `git add .`, that means `.gitignore` is working correctly. **Do not "fix" it.**
+### Respect .gitignore (CRITICAL)
+- **NEVER run `git add -f`.** If a file is gitignored, it is gitignored ON PURPOSE.
 - The ONLY acceptable staging command is `git add .` (which respects `.gitignore`).
+- If `git status` doesn't show a file as staged after `git add .`, that means `.gitignore` is working correctly.
 
 ### Full Read Rule (CRITICAL — Prevents Context Loss)
 - **When ANY workflow instructs you to "read" a file, you MUST read the ENTIRE file from first line to last line.**
-- If the file is longer than your read limit, make multiple sequential read calls (e.g., lines 1–200, 201–400, 401–end) until **every line has been read.**
-- Do NOT read a partial subset and assume you understand the rest. Critical rules, patterns, and constraints are often buried later in the file.
-- This applies universally to: PRD, `progress.md`, `CODING_STANDARDS.md`, `CODEBASE_CONTEXT.md`, Shared Foundation files, source files referenced in tasks, and any other file a workflow tells you to read.
+- If the file exceeds your read limit, make multiple sequential reads until **every line has been read.**
+- Do NOT read a partial subset and assume you understand the rest.
 
 ### Read Shared Foundation Before Coding (CRITICAL — Prevents Duplication)
 - Before writing ANY new utility, helper, middleware, handler, component, or shared pattern, read every file listed in the **Shared Foundation** table in `CODEBASE_CONTEXT.md`.
@@ -151,7 +133,7 @@ chore(workflows): add sprint velocity to resume workflow
 - **Before creating ANY new file, function, class, or utility**, search the codebase first:
   1. Search file contents for the function/class name
   2. Search for the file by name
-  3. Check relevant module exports / `__init__` files
+  3. Check relevant module packages
 - If it already exists, **USE IT**. Do not recreate it.
 - If a similar function exists, **extend it** — don't create a parallel version.
 - When in doubt, **ASK the user**: "I can't find X — does it exist, or should I create it?"
@@ -169,16 +151,8 @@ chore(workflows): add sprint velocity to resume workflow
 - **Max 200 lines** per class.
 
 ## PowerShell Environment
-- **ALWAYS activate the virtual environment before ANY `python` or `pip` command:**
-  ```powershell
-  .\venv\Scripts\Activate.ps1
-  ```
-- **NEVER run `pip install` without the venv active.** This installs to system Python and breaks other projects.
-- Verify venv is active: prompt shows `(venv)` prefix. If not, activate first.
 - Use `;` to chain commands, **NEVER** `&&`
-- **NEVER use inline `python -c "..."`** for complex code. Write a `.py` file instead.
 - Special characters that break PowerShell: `|`, `>`, `<`, `$`, `()`, `{}`
-- Write Python scripts to files instead of inline commands.
 
 ## Git Branching Strategy
 

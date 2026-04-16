@@ -1,0 +1,203 @@
+openapi: 3.1.0
+info:
+  title: Invoice Reconciliation Engine
+  description: Three-way matching engine for AP automation — reconciles invoices against POs and goods receipts
+  version: 1.0.0
+  contact:
+    name: Kingsley Onoh
+    url: https://kingsleyonoh.com
+
+servers:
+  - url: https://invoices.kingsleyonoh.com
+    description: Production
+  - url: http://localhost:8080
+    description: Local development
+
+security:
+  - ApiKeyAuth: []
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      security: []
+      # TODO: define response schema
+
+  /api/tenants/register:
+    post:
+      summary: Register a new tenant
+      security: []
+      # TODO: define request/response schema
+
+  /api/tenants/me:
+    get:
+      summary: Get current tenant profile
+      # TODO: define response schema
+
+  /api/tenants/me/settings:
+    put:
+      summary: Update tenant settings
+      # TODO: define request/response schema
+
+  /api/vendors:
+    post:
+      summary: Create a vendor
+      # TODO: define request/response schema
+    get:
+      summary: List vendors (paginated, searchable)
+      # TODO: define response schema
+
+  /api/vendors/{id}:
+    get:
+      summary: Get vendor detail
+      # TODO: define response schema
+    put:
+      summary: Update vendor
+      # TODO: define request/response schema
+
+  /api/purchase-orders:
+    post:
+      summary: Create a purchase order with lines
+      # TODO: define request/response schema
+    get:
+      summary: List purchase orders (paginated, filterable)
+      # TODO: define response schema
+
+  /api/purchase-orders/import:
+    post:
+      summary: Import purchase orders from CSV
+      # TODO: define request/response schema
+
+  /api/purchase-orders/{id}:
+    get:
+      summary: Get PO detail with lines
+      # TODO: define response schema
+    put:
+      summary: Update purchase order
+      # TODO: define request/response schema
+
+  /api/goods-receipts:
+    post:
+      summary: Create a goods receipt with lines
+      # TODO: define request/response schema
+    get:
+      summary: List goods receipts (paginated)
+      # TODO: define response schema
+
+  /api/goods-receipts/{id}:
+    get:
+      summary: Get receipt detail with lines
+      # TODO: define response schema
+
+  /api/invoices:
+    post:
+      summary: Create an invoice with lines
+      # TODO: define request/response schema
+    get:
+      summary: List invoices (paginated, filterable)
+      # TODO: define response schema
+
+  /api/invoices/import:
+    post:
+      summary: Import invoices from CSV
+      # TODO: define request/response schema
+
+  /api/invoices/{id}:
+    get:
+      summary: Get invoice detail with lines and match status
+      # TODO: define response schema
+
+  /api/invoices/{id}/status:
+    patch:
+      summary: Update invoice status
+      # TODO: define request/response schema
+
+  /api/match/run:
+    post:
+      summary: Trigger a matching run
+      # TODO: define request/response schema
+
+  /api/match/runs:
+    get:
+      summary: List matching runs
+      # TODO: define response schema
+
+  /api/match/runs/{id}:
+    get:
+      summary: Get match run detail with results
+      # TODO: define response schema
+
+  /api/discrepancies:
+    get:
+      summary: List discrepancies (paginated, filterable)
+      # TODO: define response schema
+
+  /api/discrepancies/{id}:
+    get:
+      summary: Get discrepancy detail
+      # TODO: define response schema
+    patch:
+      summary: Resolve or waive a discrepancy
+      # TODO: define request/response schema
+
+  /api/approvals:
+    get:
+      summary: List approval requests
+      # TODO: define response schema
+
+  /api/approvals/{id}/approve:
+    post:
+      summary: Approve an invoice
+      # TODO: define request/response schema
+
+  /api/approvals/{id}/reject:
+    post:
+      summary: Reject an invoice
+      # TODO: define request/response schema
+
+  /api/reports/aging:
+    get:
+      summary: Invoice aging report
+      # TODO: define response schema
+
+  /api/reports/vendor-performance:
+    get:
+      summary: Vendor performance report
+      # TODO: define response schema
+
+  /api/reports/match-summary:
+    get:
+      summary: Match accuracy summary report
+      # TODO: define response schema
+
+  /api/stats:
+    get:
+      summary: Operational statistics dashboard
+      # TODO: define response schema
+
+  /api/webhook-handler:
+    post:
+      summary: Receive webhooks from Webhook Engine
+      # TODO: define request/response schema
