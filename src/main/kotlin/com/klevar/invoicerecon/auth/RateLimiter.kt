@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory
 
 import com.klevar.invoicerecon.config.ErrorDetail
 import com.klevar.invoicerecon.config.ErrorResponse
+import com.klevar.invoicerecon.config.requestId
 
 /**
  * In-memory per-tenant rate limiter using sliding window algorithm.
@@ -172,6 +173,7 @@ fun Application.configureRateLimiting() {
                     ErrorDetail(
                         code = "RATE_LIMITED",
                         message = "Too many requests. Retry after $retryAfter seconds.",
+                        requestId = call.requestId(),
                     )
                 )
             )

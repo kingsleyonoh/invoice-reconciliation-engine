@@ -9,6 +9,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 
 import kotlinx.datetime.toJavaInstant
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -51,8 +52,36 @@ fun Route.tenantRoutes(config: AppConfig) {
         registerRoute(config)
         meRoute()
         settingsRoute()
+        webhookSecretRoute()
+        rotateKeyRoute()
+        deactivateRoute()
     }
 }
+
+/**
+ * Request body for rotating an API key.
+ */
+@Serializable
+data class RotateKeyResponse(
+    val apiKey: String,
+    val apiKeyPrefix: String,
+)
+
+/**
+ * Request body for setting the tenant's webhook secret.
+ */
+@Serializable
+data class WebhookSecretRequest(
+    val secret: String,
+)
+
+/**
+ * Simple status response for endpoints that only return a status string.
+ */
+@Serializable
+data class StatusResponse(
+    val status: String,
+)
 
 /**
  * POST /api/tenants/register - public, self-registration.

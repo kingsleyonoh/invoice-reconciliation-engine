@@ -15,6 +15,7 @@ import kotlinx.serialization.SerialName
 import com.klevar.invoicerecon.auth.tenant
 import com.klevar.invoicerecon.config.ErrorDetail
 import com.klevar.invoicerecon.config.ErrorResponse
+import com.klevar.invoicerecon.shared.enforceCsvUploadLimit
 import com.klevar.invoicerecon.shared.respondBadRequest
 import com.klevar.invoicerecon.shared.respondNotFound
 
@@ -43,6 +44,8 @@ fun Route.purchaseOrderRoutes(
         post("/import") {
             val tenant = call.tenant()
             val tenantId = tenant.id
+
+            if (!call.enforceCsvUploadLimit()) return@post
 
             val multipart = call.receiveMultipart()
             var fileBytes: ByteArray? = null
