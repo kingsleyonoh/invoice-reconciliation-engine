@@ -129,7 +129,7 @@ internal fun remoteIpKey(call: ApplicationCall): String {
  * For authenticated endpoints, uses the tenant ID.
  */
 fun Application.configureRateLimiting() {
-    intercept(ApplicationCallPipeline.Call) {
+    intercept(ApplicationCallPipeline.Plugins) {
         val path = call.request.path()
 
         // Only rate-limit /api/ routes
