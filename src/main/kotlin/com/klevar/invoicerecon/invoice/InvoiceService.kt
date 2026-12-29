@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.andWhere
+import org.jetbrains.exposed.sql.batchInsert
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.selectAll
@@ -102,20 +103,18 @@ class InvoiceService {
                 it[InvoiceTable.updatedAt] = now
             }
 
-            for ((line, calculatedTotal) in lineData) {
-                InvoiceLineTable.insert {
-                    it[InvoiceLineTable.tenantId] = tenantId
-                    it[InvoiceLineTable.invoiceId] = invoiceId
-                    it[InvoiceLineTable.lineNumber] = line.lineNumber
-                    it[InvoiceLineTable.itemCode] = line.itemCode?.trim()
-                    it[InvoiceLineTable.description] = line.description.trim()
-                    it[InvoiceLineTable.quantity] = BigDecimal(line.quantity)
-                    it[InvoiceLineTable.unitPrice] = line.unitPrice
-                    it[InvoiceLineTable.lineTotal] = calculatedTotal
-                    it[InvoiceLineTable.poLineReference] = line.poLineReference
-                    it[InvoiceLineTable.createdAt] = now
-                    it[InvoiceLineTable.updatedAt] = now
-                }
+            InvoiceLineTable.batchInsert(lineData) { (line, calculatedTotal) ->
+                this[InvoiceLineTable.tenantId] = tenantId
+                this[InvoiceLineTable.invoiceId] = invoiceId
+                this[InvoiceLineTable.lineNumber] = line.lineNumber
+                this[InvoiceLineTable.itemCode] = line.itemCode?.trim()
+                this[InvoiceLineTable.description] = line.description.trim()
+                this[InvoiceLineTable.quantity] = BigDecimal(line.quantity)
+                this[InvoiceLineTable.unitPrice] = line.unitPrice
+                this[InvoiceLineTable.lineTotal] = calculatedTotal
+                this[InvoiceLineTable.poLineReference] = line.poLineReference
+                this[InvoiceLineTable.createdAt] = now
+                this[InvoiceLineTable.updatedAt] = now
             }
 
             AuditLogger.logAction(

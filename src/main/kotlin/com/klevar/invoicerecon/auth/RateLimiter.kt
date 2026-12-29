@@ -1,6 +1,7 @@
 package com.klevar.invoicerecon.auth
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -46,6 +47,9 @@ private data class RateWindow(
 
 /** Global rate limiter state. Keyed by compositeKey (tenantId + category). */
 private val rateLimitStore = ConcurrentHashMap<String, RateWindow>()
+private val sweepCounter = AtomicInteger(0)
+private const val EVICT_INTERVAL = 256
+private const val EVICT_SIZE_THRESHOLD = 1000
 
 /** Rate limit configurations by endpoint category. */
 private val RATE_LIMITS = mapOf(
@@ -55,6 +59,28 @@ private val RATE_LIMITS = mapOf(
     "post" to RateLimitConfig(maxRequests = 50),
     "get" to RateLimitConfig(maxRequests = 100),
 )
+
+/** Periodically removes expired buckets to prevent unbounded memory growth. */
+private fun evictExpiredWindows(nowMs: Long) {
+    if (rateLimitStore.size < EVICT_SIZE_THRESHOLD) return
+    val count = sweepCounter.incrementAndGet()
+    if (count % EVICT_INTERVAL != 0) return
+
+    val maxWindowMs = RATE_LIMITS.values.maxOfOrNull { it.windowMs } ?: 60_000L
+    val cutoff = nowMs - maxWindowMs
+    val iterator = rateLimitStore.entries.iterator()
+    while (iterator.hasNext()) {
+        val entry = iterator.next()
+        val window = entry.value
+        val isEmpty = synchronized(window) {
+            window.timestamps.removeAll { it <= cutoff }
+            window.timestamps.isEmpty()
+        }
+        if (isEmpty) {
+            iterator.remove()
+        }
+    }
+}
 
 /**
  * Determines the rate limit category for a request.
@@ -80,6 +106,7 @@ internal fun checkRateLimit(
     nowMs: Long,
 ): Int? {
     val config = RATE_LIMITS[category] ?: return null
+    evictExpiredWindows(nowMs)
     val window = rateLimitStore.getOrPut(compositeKey) { RateWindow() }
 
     synchronized(window) {

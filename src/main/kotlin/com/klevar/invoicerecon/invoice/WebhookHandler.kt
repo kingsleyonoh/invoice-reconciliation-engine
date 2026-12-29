@@ -27,6 +27,8 @@ import com.klevar.invoicerecon.auth.TenantTable
 import com.klevar.invoicerecon.config.AppConfig
 import com.klevar.invoicerecon.config.ErrorDetail
 import com.klevar.invoicerecon.config.ErrorResponse
+import com.klevar.invoicerecon.shared.MAX_WEBHOOK_PAYLOAD_BYTES
+import com.klevar.invoicerecon.shared.readBytesLimited
 import com.klevar.invoicerecon.vendor.VendorService
 
 private val logger = LoggerFactory.getLogger("WebhookHandler")
@@ -62,7 +64,36 @@ fun Route.webhookHandlerRoutes(
     vendorResolver: VendorResolver,
 ) {
     post("/api/webhook-handler/{tenantId}") {
-        val body = call.receiveText()
+        val contentLength = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L
+        if (contentLength > MAX_WEBHOOK_PAYLOAD_BYTES) {
+            call.respond(
+                HttpStatusCode.PayloadTooLarge,
+                ErrorResponse(
+                    ErrorDetail(
+                        code = "PAYLOAD_TOO_LARGE",
+                        message = "Webhook payload exceeds $MAX_WEBHOOK_PAYLOAD_BYTES bytes limit",
+                    )
+                )
+            )
+            return@post
+        }
+
+        val bodyBytes = call.receiveStream().use { stream ->
+            stream.readBytesLimited(MAX_WEBHOOK_PAYLOAD_BYTES)
+        }
+        if (bodyBytes == null) {
+            call.respond(
+                HttpStatusCode.PayloadTooLarge,
+                ErrorResponse(
+                    ErrorDetail(
+                        code = "PAYLOAD_TOO_LARGE",
+                        message = "Webhook payload exceeds $MAX_WEBHOOK_PAYLOAD_BYTES bytes limit",
+                    )
+                )
+            )
+            return@post
+        }
+        val body = bodyBytes.toString(Charsets.UTF_8)
 
         // Step 0: Resolve tenant from URL path
         val tenantIdParam = call.parameters["tenantId"]
@@ -308,10 +339,13 @@ internal fun verifyHmac(payload: String, signature: String, secret: String): Boo
     if (secret.isBlank()) return false
     return try {
         val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(secret.toByteArray(), "HmacSHA256"))
-        val expected = mac.doFinal(payload.toByteArray())
+        mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val expected = mac.doFinal(payload.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        MessageDigest.isEqual(expected.toByteArray(), signature.toByteArray())
+        MessageDigest.isEqual(
+            expected.toByteArray(Charsets.UTF_8),
+            signature.trim().lowercase().toByteArray(Charsets.UTF_8),
+        )
     } catch (e: Exception) {
         logger.error("HMAC verification error", e)
         false

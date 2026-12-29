@@ -34,7 +34,6 @@ private val PUBLIC_PATHS = setOf(
 /** Path prefixes that skip authentication (for variable path segments). */
 private val PUBLIC_PATH_PREFIXES = listOf(
     "/api/webhook-handler/",
-    "/api/webhook-handler",
 )
 
 /**

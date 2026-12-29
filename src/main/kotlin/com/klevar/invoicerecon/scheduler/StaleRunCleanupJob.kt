@@ -4,7 +4,6 @@ import kotlinx.datetime.Clock
 import kotlinx.datetime.toJavaInstant
 
 import org.jetbrains.exposed.sql.and
-import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 import org.jetbrains.exposed.sql.update
 
@@ -58,29 +57,16 @@ class StaleRunCleanupJob(
             val now = Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC)
             val threshold = now.minusMinutes(staleThresholdMinutes.toLong())
 
-            // Find stale running runs
-            val staleRuns = MatchRunTable.selectAll()
-                .where {
-                    (MatchRunTable.status eq RunStatus.RUNNING)
+            MatchRunTable.update(
+                where = {
+                    (MatchRunTable.status eq RunStatus.RUNNING) and
+                        (MatchRunTable.startedAt less threshold)
                 }
-                .toList()
-                .filter { row ->
-                    row[MatchRunTable.startedAt].toInstant().isBefore(threshold.toInstant())
-                }
-
-            // Mark each as failed
-            for (row in staleRuns) {
-                val runId = row[MatchRunTable.id]
-                MatchRunTable.update(
-                    where = { MatchRunTable.id eq runId }
-                ) {
-                    it[status] = RunStatus.FAILED
-                    it[errorMessage] = TIMEOUT_MESSAGE
-                    it[completedAt] = now
-                }
+            ) {
+                it[status] = RunStatus.FAILED
+                it[errorMessage] = TIMEOUT_MESSAGE
+                it[completedAt] = now
             }
-
-            staleRuns.size
         }
     }
 

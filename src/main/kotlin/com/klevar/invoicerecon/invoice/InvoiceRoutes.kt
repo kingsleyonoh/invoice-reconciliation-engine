@@ -15,7 +15,9 @@ import com.klevar.invoicerecon.auth.tenant
 import com.klevar.invoicerecon.config.ErrorDetail
 import com.klevar.invoicerecon.config.ErrorResponse
 import com.klevar.invoicerecon.purchaseorder.CsvImportException
+import com.klevar.invoicerecon.shared.MAX_CSV_UPLOAD_BYTES
 import com.klevar.invoicerecon.shared.enforceCsvUploadLimit
+import com.klevar.invoicerecon.shared.readBytesLimited
 import com.klevar.invoicerecon.shared.respondBadRequest
 import com.klevar.invoicerecon.shared.respondConflict
 import com.klevar.invoicerecon.shared.respondNotFound
@@ -52,12 +54,34 @@ fun Route.invoiceRoutes(
 
             val multipart = call.receiveMultipart()
             var fileBytes: ByteArray? = null
+            var oversized = false
 
             multipart.forEachPart { part ->
-                if (part is PartData.FileItem && part.name == "file") {
-                    fileBytes = part.streamProvider().readBytes()
+                try {
+                    if (part is PartData.FileItem && part.name == "file" && !oversized) {
+                        val read = part.streamProvider().use { it.readBytesLimited(MAX_CSV_UPLOAD_BYTES) }
+                        if (read == null) {
+                            oversized = true
+                        } else {
+                            fileBytes = read
+                        }
+                    }
+                } finally {
+                    part.dispose()
                 }
-                part.dispose()
+            }
+
+            if (oversized) {
+                call.respond(
+                    HttpStatusCode.PayloadTooLarge,
+                    ErrorResponse(
+                        ErrorDetail(
+                            code = "PAYLOAD_TOO_LARGE",
+                            message = "CSV upload exceeds $MAX_CSV_UPLOAD_BYTES bytes limit",
+                        )
+                    )
+                )
+                return@post
             }
 
             if (fileBytes == null || fileBytes!!.isEmpty()) {
@@ -101,8 +125,8 @@ fun Route.invoiceRoutes(
 
             val request = try {
                 call.receive<CreateInvoiceRequest>()
-            } catch (e: Exception) {
-                call.respondBadRequest("INVALID_REQUEST", "Invalid request body: ${e.message}")
+            } catch (_: Exception) {
+                call.respondBadRequest("INVALID_REQUEST", "Invalid request body")
                 return@post
             }
 
@@ -182,8 +206,8 @@ fun Route.invoiceRoutes(
 
             val request = try {
                 call.receive<UpdateInvoiceStatusRequest>()
-            } catch (e: Exception) {
-                call.respondBadRequest("INVALID_REQUEST", "Invalid request body: ${e.message}")
+            } catch (_: Exception) {
+                call.respondBadRequest("INVALID_REQUEST", "Invalid request body")
                 return@patch
             }
 

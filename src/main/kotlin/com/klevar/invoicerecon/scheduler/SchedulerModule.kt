@@ -1,5 +1,7 @@
 package com.klevar.invoicerecon.scheduler
 
+import java.util.concurrent.ConcurrentHashMap
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +31,7 @@ class SchedulerModule {
     private val logger = LoggerFactory.getLogger(SchedulerModule::class.java)
 
     private var scope: CoroutineScope? = null
-    private val jobs = mutableMapOf<String, Job>()
+    private val jobs = ConcurrentHashMap<String, Job>()
 
     @Volatile
     var isRunning: Boolean = false

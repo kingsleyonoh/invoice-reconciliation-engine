@@ -11,6 +11,8 @@ import kotlinx.serialization.json.Json
 
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.and
+import org.jetbrains.exposed.sql.andWhere
+import org.jetbrains.exposed.sql.batchInsert
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
@@ -72,14 +74,19 @@ internal object MatchingRepository {
         tenantId: UUID,
         invoiceIds: List<UUID>?,
     ): List<InvoiceData> {
-        val rows = InvoiceTable.selectAll()
-            .where { InvoiceTable.tenantId eq tenantId }
-            .toList()
+        if (invoiceIds != null && invoiceIds.isEmpty()) return emptyList()
 
-        return rows.filter { row ->
-            row[InvoiceTable.status] == InvoiceStatus.PENDING &&
-                (invoiceIds == null || row[InvoiceTable.id] in invoiceIds)
-        }.map { it.toInvoiceData() }
+        val query = InvoiceTable.selectAll()
+            .where {
+                (InvoiceTable.tenantId eq tenantId) and
+                    (InvoiceTable.status eq InvoiceStatus.PENDING)
+            }
+
+        if (invoiceIds != null) {
+            query.andWhere { InvoiceTable.id inList invoiceIds }
+        }
+
+        return query.map { it.toInvoiceData() }
     }
 
     fun loadInvoiceLines(
@@ -134,10 +141,13 @@ internal object MatchingRepository {
         receiptVerifications: List<ReceiptVerification>,
         confidenceScore: ConfidenceScore,
     ) {
+        if (lineMatches.isEmpty()) return
         val now = Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC)
         val breakdownJson = Json.encodeToString(confidenceScore.breakdown)
+        val roundedConfidence = BigDecimal(confidenceScore.overall)
+            .setScale(3, RoundingMode.HALF_UP)
 
-        for ((index, lm) in lineMatches.withIndex()) {
+        val entries = lineMatches.mapIndexed { index, lm ->
             val rv = receiptVerifications.getOrNull(index)
             val matchType = determineMatchType(lm, rv)
             val qtyDelta = lm.poLine?.let { lm.invoiceLine.quantity - it.quantity }
@@ -146,23 +156,23 @@ internal object MatchingRepository {
                 ?: 0L
             val amountDelta = lm.poLine?.let { lm.invoiceLine.lineTotal - it.lineTotal }
                 ?: 0L
+            Triple(lm, rv, arrayOf<Any?>(matchType, qtyDelta, priceDelta, amountDelta))
+        }
 
-            MatchResultTable.insert {
-                it[MatchResultTable.tenantId] = tenantId
-                it[MatchResultTable.matchRunId] = matchRunId
-                it[invoiceLineId] = UUID.fromString(lm.invoiceLine.id)
-                it[poLineId] = lm.poLine?.id?.let { id -> UUID.fromString(id) }
-                it[receiptLineId] = rv?.receiptLineId
-                it[MatchResultTable.matchType] = matchType
-                it[confidence] = BigDecimal(confidenceScore.overall)
-                    .setScale(3, RoundingMode.HALF_UP)
-                it[scoreBreakdown] = breakdownJson
-                it[quantityDelta] = qtyDelta
-                it[MatchResultTable.priceDelta] = priceDelta
-                it[MatchResultTable.amountDelta] = amountDelta
-                it[createdAt] = now
-                it[updatedAt] = now
-            }
+        MatchResultTable.batchInsert(entries) { (lm, rv, extras) ->
+            this[MatchResultTable.tenantId] = tenantId
+            this[MatchResultTable.matchRunId] = matchRunId
+            this[MatchResultTable.invoiceLineId] = UUID.fromString(lm.invoiceLine.id)
+            this[MatchResultTable.poLineId] = lm.poLine?.id?.let { id -> UUID.fromString(id) }
+            this[MatchResultTable.receiptLineId] = rv?.receiptLineId
+            this[MatchResultTable.matchType] = extras[0] as String
+            this[MatchResultTable.confidence] = roundedConfidence
+            this[MatchResultTable.scoreBreakdown] = breakdownJson
+            this[MatchResultTable.quantityDelta] = extras[1] as BigDecimal
+            this[MatchResultTable.priceDelta] = extras[2] as Long
+            this[MatchResultTable.amountDelta] = extras[3] as Long
+            this[MatchResultTable.createdAt] = now
+            this[MatchResultTable.updatedAt] = now
         }
     }
 
@@ -191,21 +201,31 @@ internal object MatchingRepository {
     }
 
     fun updatePoLineInvoicedQty(tenantId: UUID, lineMatches: List<LineMatch>) {
-        val now = Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC)
+        val deltasByPoLine = linkedMapOf<UUID, BigDecimal>()
         for (lm in lineMatches) {
-            if (lm.poLine == null) continue
-            val poLineId = UUID.fromString(lm.poLine.id)
-            val currentQty = PurchaseOrderLineTable.selectAll()
-                .where { PurchaseOrderLineTable.id eq poLineId }
-                .single()[PurchaseOrderLineTable.invoicedQty]
+            val poLine = lm.poLine ?: continue
+            val poLineId = UUID.fromString(poLine.id)
+            deltasByPoLine[poLineId] = (deltasByPoLine[poLineId] ?: BigDecimal.ZERO) + lm.invoiceLine.quantity
+        }
+        if (deltasByPoLine.isEmpty()) return
 
+        val now = Clock.System.now().toJavaInstant().atOffset(java.time.ZoneOffset.UTC)
+        val currentQtyById = PurchaseOrderLineTable.selectAll()
+            .where {
+                (PurchaseOrderLineTable.tenantId eq tenantId) and
+                    (PurchaseOrderLineTable.id inList deltasByPoLine.keys.toList())
+            }
+            .associate { it[PurchaseOrderLineTable.id] to it[PurchaseOrderLineTable.invoicedQty] }
+
+        for ((poLineId, delta) in deltasByPoLine) {
+            val currentQty = currentQtyById[poLineId] ?: continue
             PurchaseOrderLineTable.update(
                 where = {
                     (PurchaseOrderLineTable.id eq poLineId) and
                         (PurchaseOrderLineTable.tenantId eq tenantId)
                 },
             ) {
-                it[invoicedQty] = currentQty + lm.invoiceLine.quantity
+                it[invoicedQty] = currentQty + delta
                 it[updatedAt] = now
             }
         }

@@ -149,6 +149,27 @@ class ConfigValidatorTest {
             val config = testAppConfig().copy(port = 0)
             ConfigValidator.validate(config) // Should not throw
         }
+
+        @Test
+        fun `zero databaseMaxPoolSize throws`() {
+            val config = testAppConfig().copy(databaseMaxPoolSize = 0)
+            val ex = assertFailsWith<IllegalStateException> {
+                ConfigValidator.validate(config)
+            }
+            assertContains(ex.message!!, "DATABASE_MAX_POOL_SIZE")
+        }
+
+        @Test
+        fun `enabled ecosystem integration without URL throws`() {
+            val config = testAppConfig().copy(
+                ragPlatformEnabled = true,
+                ragPlatformUrl = "",
+            )
+            val ex = assertFailsWith<IllegalStateException> {
+                ConfigValidator.validate(config)
+            }
+            assertContains(ex.message!!, "RAG_PLATFORM_URL")
+        }
     }
 
     @Nested

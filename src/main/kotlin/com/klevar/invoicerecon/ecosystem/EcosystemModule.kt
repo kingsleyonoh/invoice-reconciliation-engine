@@ -2,6 +2,7 @@ package com.klevar.invoicerecon.ecosystem
 
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
+import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.serialization.kotlinx.json.*
 
@@ -146,10 +147,16 @@ class EcosystemModule private constructor(
                 install(ContentNegotiation) {
                     json()
                 }
+                install(HttpTimeout) {
+                    requestTimeoutMillis = 30_000
+                    connectTimeoutMillis = 10_000
+                    socketTimeoutMillis = 15_000
+                }
                 engine {
                     requestTimeout = 30_000
                     endpoint {
                         connectTimeout = 10_000
+                        socketTimeout = 15_000
                     }
                 }
             }

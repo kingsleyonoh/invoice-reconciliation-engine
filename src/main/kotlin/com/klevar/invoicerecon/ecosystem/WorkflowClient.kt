@@ -33,6 +33,7 @@ class WorkflowClient(
 ) {
 
     private val logger = LoggerFactory.getLogger(WorkflowClient::class.java)
+    private val normalizedBaseUrl = baseUrl.trimEnd('/')
 
     /**
      * Triggers a workflow execution.
@@ -55,8 +56,20 @@ class WorkflowClient(
             return null
         }
 
+        if (normalizedBaseUrl.isBlank()) {
+            logger.warn("Workflow Engine enabled but baseUrl is blank, skipping workflow: {}", workflowId)
+            return null
+        }
+
+        if (workflowId.isBlank()) {
+            logger.warn("Workflow Engine called with blank workflowId, skipping")
+            return null
+        }
+
+        val encodedWorkflowId = workflowId.encodeURLPathPart()
+
         return try {
-            val response = httpClient.post("$baseUrl/api/workflows/$workflowId/execute") {
+            val response = httpClient.post("$normalizedBaseUrl/api/workflows/$encodedWorkflowId/execute") {
                 header("X-API-Key", apiKey)
                 contentType(ContentType.Application.Json)
                 setBody(payload.toString())

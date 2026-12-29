@@ -37,6 +37,7 @@ class NotificationClient(
 ) {
 
     private val logger = LoggerFactory.getLogger(NotificationClient::class.java)
+    private val normalizedBaseUrl = baseUrl.trimEnd('/')
 
     /**
      * Sends an event to the Notification Hub.
@@ -61,6 +62,11 @@ class NotificationClient(
             return false
         }
 
+        if (normalizedBaseUrl.isBlank()) {
+            logger.warn("Notification Hub enabled but baseUrl is blank, skipping event: {}", eventType)
+            return false
+        }
+
         return try {
             val body = buildJsonObject {
                 put("event_type", eventType)
@@ -68,7 +74,7 @@ class NotificationClient(
                 put("payload", payload)
             }
 
-            val response = httpClient.post("$baseUrl/api/events") {
+            val response = httpClient.post("$normalizedBaseUrl/api/events") {
                 header("X-API-Key", apiKey)
                 contentType(ContentType.Application.Json)
                 setBody(body.toString())

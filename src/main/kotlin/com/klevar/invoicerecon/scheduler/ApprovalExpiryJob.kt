@@ -179,12 +179,9 @@ class ApprovalExpiryJob(
 
             ApprovalTable.selectAll()
                 .where {
-                    (ApprovalTable.status eq ApprovalStatus.PENDING)
-                }
-                .toList()
-                .filter { row ->
-                    val expiresAt = row[ApprovalTable.expiresAt]
-                    expiresAt != null && expiresAt.toInstant().isBefore(now.toInstant())
+                    (ApprovalTable.status eq ApprovalStatus.PENDING) and
+                        ApprovalTable.expiresAt.isNotNull() and
+                        (ApprovalTable.expiresAt less now)
                 }
                 .map { row ->
                     ExpiredApproval(

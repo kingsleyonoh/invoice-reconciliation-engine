@@ -1,5 +1,8 @@
 package com.klevar.invoicerecon.shared
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
@@ -13,6 +16,33 @@ import com.klevar.invoicerecon.config.ErrorResponse
  * 10 MB is ~200k rows of typical invoice/PO data — well above legitimate use.
  */
 const val MAX_CSV_UPLOAD_BYTES: Long = 10L * 1024L * 1024L
+
+/**
+ * Maximum allowed size for inbound webhook request bodies (2 MB).
+ */
+const val MAX_WEBHOOK_PAYLOAD_BYTES: Long = 2L * 1024L * 1024L
+
+/**
+ * Reads up to [maxBytes] from [this] stream without buffering unbounded input.
+ *
+ * Returns the exact byte array when within the limit, or `null` as soon as
+ * the stream yields more than [maxBytes] bytes.
+ */
+fun InputStream.readBytesLimited(maxBytes: Long): ByteArray? {
+    val buffer = ByteArray(8192)
+    val output = ByteArrayOutputStream()
+    var totalRead = 0L
+
+    while (true) {
+        val read = read(buffer)
+        if (read == -1) break
+        totalRead += read
+        if (totalRead > maxBytes) return null
+        output.write(buffer, 0, read)
+    }
+
+    return output.toByteArray()
+}
 
 /**
  * Checks the Content-Length header against [MAX_CSV_UPLOAD_BYTES].

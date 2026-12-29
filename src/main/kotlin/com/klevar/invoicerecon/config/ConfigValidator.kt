@@ -55,6 +55,29 @@ object ConfigValidator {
         if (config.matchConfidenceReview < 0 || config.matchConfidenceReview > 1) {
             errors.add("MATCH_CONFIDENCE_REVIEW must be between 0 and 1 (got: ${config.matchConfidenceReview})")
         }
+        if (config.databaseMaxPoolSize < 1) {
+            errors.add("DATABASE_MAX_POOL_SIZE must be >= 1 (got: ${config.databaseMaxPoolSize})")
+        }
+        if (config.matchingScheduleMinutes < 1) {
+            errors.add("MATCHING_SCHEDULE_MINUTES must be >= 1 (got: ${config.matchingScheduleMinutes})")
+        }
+        if (config.approvalExpiryHours < 1) {
+            errors.add("APPROVAL_EXPIRY_HOURS must be >= 1 (got: ${config.approvalExpiryHours})")
+        }
+
+        // Enabled ecosystem integrations must specify a base URL
+        if (config.notificationHubEnabled && config.notificationHubUrl.isBlank()) {
+            errors.add("NOTIFICATION_HUB_URL is required when NOTIFICATION_HUB_ENABLED=true")
+        }
+        if (config.workflowEngineEnabled && config.workflowEngineUrl.isBlank()) {
+            errors.add("WORKFLOW_ENGINE_URL is required when WORKFLOW_ENGINE_ENABLED=true")
+        }
+        if (config.reconEngineEnabled && config.reconEngineUrl.isBlank()) {
+            errors.add("RECON_ENGINE_URL is required when RECON_ENGINE_ENABLED=true")
+        }
+        if (config.ragPlatformEnabled && config.ragPlatformUrl.isBlank()) {
+            errors.add("RAG_PLATFORM_URL is required when RAG_PLATFORM_ENABLED=true")
+        }
 
         if (errors.isNotEmpty()) {
             val message = "Configuration validation failed:\n" + errors.joinToString("\n") { "  - $it" }

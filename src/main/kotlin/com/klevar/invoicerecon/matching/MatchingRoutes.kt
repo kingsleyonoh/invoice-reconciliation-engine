@@ -35,6 +35,8 @@ import com.klevar.invoicerecon.shared.respondNotFound
  * - GET /api/match/runs — paginated list of match runs
  * - GET /api/match/runs/:id — match run detail with results
  */
+private const val MAX_INVOICE_IDS_PER_RUN = 500
+
 fun Route.matchingRoutes(matchingEngine: MatchingEngine) {
     route("/api/match") {
         post("/run") {
@@ -43,8 +45,16 @@ fun Route.matchingRoutes(matchingEngine: MatchingEngine) {
 
             val request = try {
                 call.receive<TriggerMatchRequest>()
-            } catch (e: Exception) {
-                call.respondBadRequest("INVALID_REQUEST", "Invalid request body: ${e.message}")
+            } catch (_: Exception) {
+                call.respondBadRequest("INVALID_REQUEST", "Invalid request body")
+                return@post
+            }
+
+            if (request.invoiceIds != null && request.invoiceIds.size > MAX_INVOICE_IDS_PER_RUN) {
+                call.respondBadRequest(
+                    "PAYLOAD_TOO_LARGE",
+                    "invoice_ids must contain at most $MAX_INVOICE_IDS_PER_RUN items",
+                )
                 return@post
             }
 

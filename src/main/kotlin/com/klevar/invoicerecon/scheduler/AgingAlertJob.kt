@@ -100,12 +100,8 @@ class AgingAlertJob(
         return newSuspendedTransaction {
             InvoiceTable.selectAll()
                 .where {
-                    (InvoiceTable.dueDate less today)
-                }
-                .toList()
-                .filter { row ->
-                    row[InvoiceTable.dueDate] != null &&
-                        row[InvoiceTable.status] in activeStatuses
+                    (InvoiceTable.dueDate less today) and
+                        (InvoiceTable.status inList activeStatuses)
                 }
                 .map { row ->
                     OverdueInvoice(

@@ -32,6 +32,7 @@ class ReconClient(
 ) {
 
     private val logger = LoggerFactory.getLogger(ReconClient::class.java)
+    private val normalizedBaseUrl = baseUrl.trimEnd('/')
 
     /**
      * Ingests a batch of transactions into the Recon Engine.
@@ -50,12 +51,17 @@ class ReconClient(
             return false
         }
 
+        if (normalizedBaseUrl.isBlank()) {
+            logger.warn("Recon Engine enabled but baseUrl is blank, skipping batch ingestion")
+            return false
+        }
+
         return try {
             val body = buildJsonObject {
                 put("transactions", transactions)
             }
 
-            val response = httpClient.post("$baseUrl/api/v1/transactions/ingest/batch") {
+            val response = httpClient.post("$normalizedBaseUrl/api/v1/transactions/ingest/batch") {
                 header("X-API-Key", apiKey)
                 contentType(ContentType.Application.Json)
                 setBody(body.toString())

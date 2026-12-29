@@ -15,7 +15,11 @@ build/
 
 # Environment secrets
 .env
+.env*
 .env.*
+**/credentials.json
+**/*.key
+**/*.pem
 
 # Test sources
 src/test/
