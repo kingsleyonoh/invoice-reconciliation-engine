@@ -219,5 +219,108 @@ class WorkflowClientTest {
             assertTrue(capturedBody!!.contains("inv-special"))
             assertTrue(capturedBody!!.contains("tenant-1"))
         }
+
+        @Test
+        fun `triggerWorkflow rejects unsafe workflowId values`() = runTest {
+            var requestCount = 0
+            val httpClient = createMockClient { requestCount++ }
+            val client = WorkflowClient(
+                enabled = true,
+                baseUrl = baseUrl,
+                apiKey = apiKey,
+                httpClient = httpClient,
+            )
+            val payload = buildJsonObject { put("invoice_id", "inv-1") }
+            val unsafeIds = listOf(
+                "",
+                "   ",
+                ".",
+                "..",
+                "../other",
+                "foo..bar",
+                "wf/sub",
+                "wf\\sub",
+                "wf with space",
+                "wf\nnewline",
+                "wf\u0000null",
+                "-leading-dash",
+                "a".repeat(129),
+            )
+
+            for (badId in unsafeIds) {
+                assertNull(
+                    client.triggerWorkflow(badId, payload),
+                    "Expected workflowId '$badId' to be rejected",
+                )
+            }
+            assertEquals(0, requestCount, "No HTTP requests should be sent for invalid workflowId values")
+        }
+
+        @Test
+        fun `triggerWorkflow returns null when execution_id is JSON null`() = runTest {
+            val httpClient = createMockClient(
+                responseBody = """{"execution_id":null,"status":"running"}""",
+            )
+            val client = WorkflowClient(
+                enabled = true,
+                baseUrl = baseUrl,
+                apiKey = apiKey,
+                httpClient = httpClient,
+            )
+
+            val result = client.triggerWorkflow(
+                workflowId = "wf-null-id",
+                payload = buildJsonObject { put("invoice_id", "inv-null") },
+            )
+
+            assertNull(result)
+        }
+
+        @Test
+        fun `triggerWorkflow treats 3xx redirect response as error`() = runTest {
+            val httpClient = createMockClient(
+                statusCode = HttpStatusCode.Found,
+                responseBody = "",
+            )
+            val client = WorkflowClient(
+                enabled = true,
+                baseUrl = baseUrl,
+                apiKey = apiKey,
+                httpClient = httpClient,
+            )
+
+            val result = client.triggerWorkflow(
+                workflowId = "wf-redirect",
+                payload = buildJsonObject { put("invoice_id", "inv-302") },
+            )
+
+            assertNull(result)
+        }
+
+        @Test
+        fun `triggerWorkflow rejects invalid and credentialed baseUrl`() = runTest {
+            var requestCount = 0
+            val httpClient = createMockClient { requestCount++ }
+            val payload = buildJsonObject { put("invoice_id", "inv-url") }
+            val badUrls = listOf(
+                "",
+                "   ",
+                "ftp://workflow.test",
+                "http://user:secret@workflow.test",
+                "https://@workflow.test",
+                "http:///no-host",
+            )
+
+            for (badUrl in badUrls) {
+                val client = WorkflowClient(
+                    enabled = true,
+                    baseUrl = badUrl,
+                    apiKey = apiKey,
+                    httpClient = httpClient,
+                )
+                assertNull(client.triggerWorkflow("wf-ok", payload), "Expected baseUrl '$badUrl' to fail")
+            }
+            assertEquals(0, requestCount)
+        }
     }
 }

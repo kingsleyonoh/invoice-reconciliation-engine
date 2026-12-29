@@ -29,8 +29,8 @@ fun Route.vendorRoutes(vendorService: VendorService) {
             val tenant = call.tenant()
             val request = try {
                 call.receive<CreateVendorRequest>()
-            } catch (e: Exception) {
-                call.respondBadRequest("INVALID_REQUEST", "Invalid request body: ${e.message}")
+            } catch (_: Exception) {
+                call.respondBadRequest("INVALID_REQUEST", "Invalid request body")
                 return@post
             }
 
@@ -91,8 +91,8 @@ fun Route.vendorRoutes(vendorService: VendorService) {
 
             val request = try {
                 call.receive<UpdateVendorRequest>()
-            } catch (e: Exception) {
-                call.respondBadRequest("INVALID_REQUEST", "Invalid request body: ${e.message}")
+            } catch (_: Exception) {
+                call.respondBadRequest("INVALID_REQUEST", "Invalid request body")
                 return@put
             }
 

@@ -30,8 +30,8 @@ fun Route.goodsReceiptRoutes(goodsReceiptService: GoodsReceiptService) {
 
             val request = try {
                 call.receive<CreateGoodsReceiptRequest>()
-            } catch (e: Exception) {
-                call.respondBadRequest("INVALID_REQUEST", "Invalid request body: ${e.message}")
+            } catch (_: Exception) {
+                call.respondBadRequest("INVALID_REQUEST", "Invalid request body")
                 return@post
             }
 

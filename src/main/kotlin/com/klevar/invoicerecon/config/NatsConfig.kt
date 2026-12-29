@@ -42,6 +42,7 @@ class NatsConfig private constructor(
                 return NatsConfig(null, null)
             }
 
+            var connection: Connection? = null
             return try {
                 logger.info("Connecting to NATS at {}", config.natsUrl)
 
@@ -52,7 +53,7 @@ class NatsConfig private constructor(
                     .connectionTimeout(java.time.Duration.ofSeconds(5))
                     .build()
 
-                val connection = Nats.connect(options)
+                connection = Nats.connect(options)
                 val jetStream = connection.jetStream()
 
                 ensureStream(connection)
@@ -61,6 +62,10 @@ class NatsConfig private constructor(
                 NatsConfig(connection, jetStream)
             } catch (e: Exception) {
                 logger.warn("Failed to connect to NATS: {}. Operating without NATS.", e.message)
+                try {
+                    connection?.close()
+                } catch (_: Exception) {
+                }
                 NatsConfig(null, null)
             }
         }

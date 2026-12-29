@@ -173,11 +173,16 @@ fun Application.module(config: AppConfig, initInfrastructure: Boolean = true) {
         val module = ecosystemModule
         environment.monitor.subscribe(ApplicationStopping) {
             logger.info("Application stopping -- closing infrastructure connections")
-            scheduler.stop()
-            module.close()
-            natsConfig.close()
-            redisConfig.close()
-            dbConfig.close()
+            runCatching { scheduler.stop() }
+                .onFailure { logger.warn("Error stopping scheduler: {}", it.message) }
+            runCatching { module.close() }
+                .onFailure { logger.warn("Error closing ecosystem module: {}", it.message) }
+            runCatching { natsConfig.close() }
+                .onFailure { logger.warn("Error closing NATS config: {}", it.message) }
+            runCatching { redisConfig.close() }
+                .onFailure { logger.warn("Error closing Redis config: {}", it.message) }
+            runCatching { dbConfig.close() }
+                .onFailure { logger.warn("Error closing DB config: {}", it.message) }
             logger.info("All infrastructure connections closed")
         }
     }

@@ -12,6 +12,7 @@ import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.andWhere
+import org.jetbrains.exposed.sql.batchInsert
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.selectAll
@@ -88,20 +89,18 @@ class PurchaseOrderService {
                 it[PurchaseOrderTable.updatedAt] = now
             }
 
-            // Insert lines
-            for ((line, lineTotal) in lineData) {
-                PurchaseOrderLineTable.insert {
-                    it[PurchaseOrderLineTable.tenantId] = tenantId
-                    it[PurchaseOrderLineTable.purchaseOrderId] = poId
-                    it[PurchaseOrderLineTable.lineNumber] = line.lineNumber
-                    it[PurchaseOrderLineTable.itemCode] = line.itemCode?.trim()
-                    it[PurchaseOrderLineTable.description] = line.description.trim()
-                    it[PurchaseOrderLineTable.quantity] = BigDecimal(line.quantity)
-                    it[PurchaseOrderLineTable.unitPrice] = line.unitPrice
-                    it[PurchaseOrderLineTable.lineTotal] = lineTotal
-                    it[PurchaseOrderLineTable.createdAt] = now
-                    it[PurchaseOrderLineTable.updatedAt] = now
-                }
+            // Batch-insert PO lines
+            PurchaseOrderLineTable.batchInsert(lineData) { (line, lineTotal) ->
+                this[PurchaseOrderLineTable.tenantId] = tenantId
+                this[PurchaseOrderLineTable.purchaseOrderId] = poId
+                this[PurchaseOrderLineTable.lineNumber] = line.lineNumber
+                this[PurchaseOrderLineTable.itemCode] = line.itemCode?.trim()
+                this[PurchaseOrderLineTable.description] = line.description.trim()
+                this[PurchaseOrderLineTable.quantity] = BigDecimal(line.quantity)
+                this[PurchaseOrderLineTable.unitPrice] = line.unitPrice
+                this[PurchaseOrderLineTable.lineTotal] = lineTotal
+                this[PurchaseOrderLineTable.createdAt] = now
+                this[PurchaseOrderLineTable.updatedAt] = now
             }
 
             AuditLogger.logAction(

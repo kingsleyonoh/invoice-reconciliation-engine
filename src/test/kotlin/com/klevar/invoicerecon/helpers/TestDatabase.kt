@@ -4,8 +4,6 @@ import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.Transaction
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.testcontainers.containers.PostgreSQLContainer
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
 
 /**
  * Shared Testcontainers PostgreSQL instance for integration tests.
@@ -18,44 +16,33 @@ import org.testcontainers.junit.jupiter.Testcontainers
  * The container is started once per JVM (singleton), so test classes
  * share a single PostgreSQL instance for speed.
  */
-@Testcontainers
 abstract class DatabaseTest {
 
     companion object {
-        @Container
         @JvmStatic
         val postgres: PostgreSQLContainer<*> = PostgreSQLContainer("postgres:16-alpine")
             .withDatabaseName("invoice_recon_test")
             .withUsername("test")
             .withPassword("test")
 
-        @Volatile
-        private var databaseInitialized = false
-
         /**
-         * Lazily connects Exposed to the Testcontainers PostgreSQL.
-         * Safe to call multiple times; connects only once.
+         * Lazily starts the singleton Testcontainers PostgreSQL container and
+         * points Exposed's default database at it. Always re-binds
+         * [Database.connect] so tests like DatabaseConfigTest that temporarily
+         * replace and close the default HikariCP pool cannot break later tests.
          */
         fun ensureDatabase(): Database {
-            if (!databaseInitialized) {
-                synchronized(this) {
-                    if (!databaseInitialized) {
-                        Database.connect(
-                            url = postgres.jdbcUrl,
-                            driver = "org.postgresql.Driver",
-                            user = postgres.username,
-                            password = postgres.password,
-                        )
-                        databaseInitialized = true
-                    }
+            return synchronized(this) {
+                if (!postgres.isRunning) {
+                    postgres.start()
                 }
+                Database.connect(
+                    url = postgres.jdbcUrl,
+                    driver = "org.postgresql.Driver",
+                    user = postgres.username,
+                    password = postgres.password,
+                )
             }
-            return Database.connect(
-                url = postgres.jdbcUrl,
-                driver = "org.postgresql.Driver",
-                user = postgres.username,
-                password = postgres.password,
-            )
         }
     }
 

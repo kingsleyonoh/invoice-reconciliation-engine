@@ -2,13 +2,10 @@ package com.klevar.invoicerecon.scheduler
 
 import java.util.UUID
 
-import org.jetbrains.exposed.sql.and
-import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 
 import org.slf4j.LoggerFactory
 
-import com.klevar.invoicerecon.auth.TenantTable
 import com.klevar.invoicerecon.invoice.InvoiceStatus
 import com.klevar.invoicerecon.invoice.InvoiceTable
 import com.klevar.invoicerecon.matching.MatchingEngine
@@ -83,24 +80,13 @@ class MatchingJob(
      */
     private suspend fun findPendingInvoicesByTenant(): Map<UUID, List<UUID>> {
         return newSuspendedTransaction {
-            val tenantIds = TenantTable.selectAll()
-                .map { it[TenantTable.id] }
-
-            val result = mutableMapOf<UUID, List<UUID>>()
-
-            for (tenantId in tenantIds) {
-                val invoiceIds = InvoiceTable.selectAll()
-                    .where {
-                        (InvoiceTable.tenantId eq tenantId) and
-                            (InvoiceTable.status eq InvoiceStatus.PENDING)
-                    }
-                    .map { it[InvoiceTable.id] }
-
-                if (invoiceIds.isNotEmpty()) {
-                    result[tenantId] = invoiceIds
-                }
-            }
-            result
+            InvoiceTable
+                .select(InvoiceTable.tenantId, InvoiceTable.id)
+                .where { InvoiceTable.status eq InvoiceStatus.PENDING }
+                .groupBy(
+                    keySelector = { it[InvoiceTable.tenantId] },
+                    valueTransform = { it[InvoiceTable.id] },
+                )
         }
     }
 

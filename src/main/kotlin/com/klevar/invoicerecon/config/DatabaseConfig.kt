@@ -34,11 +34,18 @@ class DatabaseConfig private constructor(
         fun init(config: AppConfig): DatabaseConfig {
             logger.info("Initializing database connection pool")
 
+            val maxPool = config.databaseMaxPoolSize.coerceAtLeast(1)
             val hikariConfig = HikariConfig().apply {
+                poolName = "invoice-recon-pool"
                 jdbcUrl = config.databaseUrl
                 username = config.databaseUser
                 password = config.databasePassword
-                maximumPoolSize = config.databaseMaxPoolSize
+                maximumPoolSize = maxPool
+                minimumIdle = (maxPool / 4).coerceAtLeast(1).coerceAtMost(maxPool)
+                connectionTimeout = 10_000L
+                idleTimeout = 300_000L
+                maxLifetime = 1_800_000L
+                keepaliveTime = 300_000L
                 driverClassName = "org.postgresql.Driver"
                 isAutoCommit = false
 
@@ -49,12 +56,22 @@ class DatabaseConfig private constructor(
 
             val dataSource = HikariDataSource(hikariConfig)
 
-            runMigrations(dataSource)
+            return try {
+                runMigrations(dataSource)
 
-            val database = Database.connect(dataSource)
-            logger.info("Database connected via HikariCP (pool size: {})", config.databaseMaxPoolSize)
+                val database = Database.connect(dataSource)
+                logger.info("Database connected via HikariCP (pool size: {})", maxPool)
 
-            return DatabaseConfig(dataSource, database)
+                DatabaseConfig(dataSource, database)
+            } catch (e: Exception) {
+                logger.error("Database initialization failed; closing HikariCP pool: {}", e.message)
+                try {
+                    dataSource.close()
+                } catch (closeErr: Exception) {
+                    logger.warn("Error closing HikariCP pool after init failure: {}", closeErr.message)
+                }
+                throw e
+            }
         }
 
         private fun runMigrations(dataSource: HikariDataSource) {

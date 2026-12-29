@@ -43,26 +43,30 @@ class PoResolver {
         invoiceAmount: Long,
         invoiceDate: LocalDate,
     ): PoResolution = newSuspendedTransaction {
+        // Strategy 1: Indexed exact match before loading all tenant POs
+        if (poReference != null) {
+            val exactRow = PurchaseOrderTable.selectAll()
+                .where {
+                    (PurchaseOrderTable.tenantId eq tenantId) and
+                        (PurchaseOrderTable.poNumber eq poReference)
+                }
+                .limit(1)
+                .firstOrNull()
+            if (exactRow != null) {
+                return@newSuspendedTransaction PoResolution(
+                    poId = exactRow[PurchaseOrderTable.id],
+                    confidence = 1.0,
+                    method = "exact",
+                )
+            }
+        }
+
         val tenantPos = PurchaseOrderTable.selectAll()
             .where { PurchaseOrderTable.tenantId eq tenantId }
             .toList()
 
         if (tenantPos.isEmpty()) {
             return@newSuspendedTransaction PoResolution(null, 0.0, "none")
-        }
-
-        // Strategy 1: Exact match
-        if (poReference != null) {
-            val exact = tenantPos.firstOrNull { row ->
-                row[PurchaseOrderTable.poNumber] == poReference
-            }
-            if (exact != null) {
-                return@newSuspendedTransaction PoResolution(
-                    poId = exact[PurchaseOrderTable.id],
-                    confidence = 1.0,
-                    method = "exact",
-                )
-            }
         }
 
         // Strategy 2: Normalized match

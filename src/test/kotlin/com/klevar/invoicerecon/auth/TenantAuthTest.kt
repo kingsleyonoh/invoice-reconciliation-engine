@@ -3,7 +3,9 @@ package com.klevar.invoicerecon.auth
 import java.util.UUID
 
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 import io.ktor.client.request.*
@@ -150,6 +152,79 @@ class TenantAuthTest : DatabaseTest() {
             // Should not be 401 — may be 201 or 400 or 403, but never 401
             assertTrue(response.status != HttpStatusCode.Unauthorized,
                 "Register endpoint should not require auth")
+        }
+
+        @Test
+        fun `double-slash api path cannot bypass auth`() = authIntegrationTest { client ->
+            val response = client.get("http://localhost//api/tenants/me")
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+        }
+
+        @Test
+        fun `dot-segment traversal from webhook-handler is rejected with 400`() = authIntegrationTest { client ->
+            val response = client.post("/api/webhook-handler/../invoices") {
+                contentType(ContentType.Application.Json)
+                setBody("{}")
+            }
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertTrue(response.bodyAsText().contains("INVALID_PATH"))
+        }
+
+        @Test
+        fun `percent-encoded dot-segment traversal is rejected with 400`() = authIntegrationTest { client ->
+            val response = client.post("/api/webhook-handler/%2e%2e/invoices") {
+                contentType(ContentType.Application.Json)
+                setBody("{}")
+            }
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+        }
+
+        @Test
+        fun `multi-segment webhook-handler path requires auth`() = authIntegrationTest { client ->
+            val response = client.post("/api/webhook-handler/a/b") {
+                contentType(ContentType.Application.Json)
+                setBody("{}")
+            }
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+        }
+
+        @Test
+        fun `GET webhook-handler path requires auth`() = authIntegrationTest { client ->
+            val response = client.get("/api/webhook-handler/${UUID.randomUUID()}")
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+        }
+    }
+
+    @Nested
+    inner class PathCanonicalization {
+
+        @Test
+        fun `canonicalizeRequestPath collapses slashes and decodes safe ASCII`() {
+            assertEquals("/api/tenants/register", canonicalizeRequestPath("//api///tenants/register"))
+            assertEquals("/api/webhook-handler/abc", canonicalizeRequestPath("//api/webhook-handler/abc"))
+            assertEquals("/api/tenants/register", canonicalizeRequestPath("/%61pi/tenants/register"))
+        }
+
+        @Test
+        fun `canonicalizeRequestPath rejects traversal and ambiguous encodings`() {
+            assertNull(canonicalizeRequestPath("/api/webhook-handler/../invoices"))
+            assertNull(canonicalizeRequestPath("/api/webhook-handler/./invoices"))
+            assertNull(canonicalizeRequestPath("/api/webhook-handler/%2e%2e/invoices"))
+            assertNull(canonicalizeRequestPath("/api/webhook-handler/%2E%2E/invoices"))
+            assertNull(canonicalizeRequestPath("/api/webhook-handler/..%2finvoices"))
+            assertNull(canonicalizeRequestPath("/api/webhook-handler\\invoices"))
+            assertNull(canonicalizeRequestPath("/api/webhook-handler/%5c"))
+            assertNull(canonicalizeRequestPath("/api/webhook-handler/%00"))
+            assertNull(canonicalizeRequestPath("/api/webhook-handler/%ZZ"))
+        }
+
+        @Test
+        fun `isPublicPath only exempts exact single-segment POST webhook-handler`() {
+            assertTrue(isPublicPath(HttpMethod.Post, "/api/webhook-handler/123e4567-e89b-12d3-a456-426614174000"))
+            assertFalse(isPublicPath(HttpMethod.Get, "/api/webhook-handler/123e4567-e89b-12d3-a456-426614174000"))
+            assertFalse(isPublicPath(HttpMethod.Post, "/api/webhook-handler/"))
+            assertFalse(isPublicPath(HttpMethod.Post, "/api/webhook-handler/a/b"))
+            assertFalse(isPublicPath(HttpMethod.Post, "/api/webhook-handler/a/"))
         }
     }
 }

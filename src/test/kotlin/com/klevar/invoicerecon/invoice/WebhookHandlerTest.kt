@@ -386,6 +386,18 @@ class WebhookHandlerTest : DatabaseTest() {
                 // Should get 400 (bad payload), not 401 (no auth)
                 assertEquals(HttpStatusCode.BadRequest, response.status)
             }
+
+        @Test
+        fun `returns 413 when webhook payload exceeds limit`() =
+            webhookTest { client ->
+                val oversized = "x".repeat((2 * 1024 * 1024) + 1)
+                val response = client.post("/api/webhook-handler/$tenantId") {
+                    contentType(ContentType.Application.Json)
+                    header("X-Webhook-Signature", "ignored")
+                    setBody(oversized)
+                }
+                assertEquals(HttpStatusCode.PayloadTooLarge, response.status)
+            }
     }
 
     private fun quickBooksPayload(): String = """

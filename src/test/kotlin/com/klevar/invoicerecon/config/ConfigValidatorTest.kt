@@ -149,6 +149,78 @@ class ConfigValidatorTest {
             val config = testAppConfig().copy(port = 0)
             ConfigValidator.validate(config) // Should not throw
         }
+
+        @Test
+        fun `zero databaseMaxPoolSize throws`() {
+            val config = testAppConfig().copy(databaseMaxPoolSize = 0)
+            val ex = assertFailsWith<IllegalStateException> {
+                ConfigValidator.validate(config)
+            }
+            assertContains(ex.message!!, "DATABASE_MAX_POOL_SIZE")
+        }
+
+        @Test
+        fun `enabled ecosystem integration without URL throws`() {
+            val config = testAppConfig().copy(
+                ragPlatformEnabled = true,
+                ragPlatformUrl = "",
+            )
+            val ex = assertFailsWith<IllegalStateException> {
+                ConfigValidator.validate(config)
+            }
+            assertContains(ex.message!!, "RAG_PLATFORM_URL")
+        }
+
+        @Test
+        fun `enabled ecosystem integration rejects non-http scheme and embedded userinfo`() {
+            val ftpConfig = testAppConfig().copy(
+                notificationHubEnabled = true,
+                notificationHubUrl = "ftp://notif.test",
+            )
+            val ftpEx = assertFailsWith<IllegalStateException> {
+                ConfigValidator.validate(ftpConfig)
+            }
+            assertContains(ftpEx.message!!, "NOTIFICATION_HUB_URL")
+
+            val userInfoConfig = testAppConfig().copy(
+                workflowEngineEnabled = true,
+                workflowEngineUrl = "https://admin:supersecret@workflow.test/",
+            )
+            val userInfoEx = assertFailsWith<IllegalStateException> {
+                ConfigValidator.validate(userInfoConfig)
+            }
+            assertContains(userInfoEx.message!!, "WORKFLOW_ENGINE_URL")
+            assertTrue(!userInfoEx.message!!.contains("supersecret"), "Error must redact embedded credentials")
+
+            val bareAtConfig = testAppConfig().copy(
+                reconEngineEnabled = true,
+                reconEngineUrl = "http://@recon.test",
+            )
+            val bareAtEx = assertFailsWith<IllegalStateException> {
+                ConfigValidator.validate(bareAtConfig)
+            }
+            assertContains(bareAtEx.message!!, "RECON_ENGINE_URL")
+
+            val noHostConfig = testAppConfig().copy(
+                ragPlatformEnabled = true,
+                ragPlatformUrl = "https:///nohost",
+            )
+            val noHostEx = assertFailsWith<IllegalStateException> {
+                ConfigValidator.validate(noHostConfig)
+            }
+            assertContains(noHostEx.message!!, "RAG_PLATFORM_URL")
+        }
+
+        @Test
+        fun `enabled ecosystem integration accepts trimmed http and https URLs`() {
+            val config = testAppConfig().copy(
+                notificationHubEnabled = true,
+                notificationHubUrl = "  https://notif.test/v1/  ",
+                workflowEngineEnabled = true,
+                workflowEngineUrl = "http://workflow.test:8080/",
+            )
+            ConfigValidator.validate(config) // Should not throw
+        }
     }
 
     @Nested
@@ -178,6 +250,16 @@ class ConfigValidatorTest {
                 !summary.contains("nhub_abcdef123456"),
                 "Full API key should not appear in summary",
             )
+        }
+
+        @Test
+        fun `redactedSummary redacts embedded REDIS_URL credentials`() {
+            val config = testAppConfig().copy(
+                redisUrl = "redis://default:redis-top-secret@cache.internal:6379/0",
+            )
+            val summary = ConfigValidator.redactedSummary(config)
+            assertTrue(!summary.contains("redis-top-secret"), "REDIS_URL password must be redacted")
+            assertContains(summary, "redis://****@cache.internal:6379/0")
         }
 
         @Test

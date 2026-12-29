@@ -32,6 +32,8 @@ class RedisConfig private constructor(
          * Returns RedisConfig with null connections if connection fails.
          */
         fun init(config: AppConfig): RedisConfig {
+            var client: RedisClient? = null
+            var connection: StatefulRedisConnection<String, String>? = null
             return try {
                 logger.info("Connecting to Redis at {}", redactUrl(config.redisUrl))
 
@@ -41,8 +43,8 @@ class RedisConfig private constructor(
                     redisUri.password = config.redisPassword.toCharArray()
                 }
 
-                val client = RedisClient.create(redisUri)
-                val connection = client.connect()
+                client = RedisClient.create(redisUri)
+                connection = client.connect()
                 val asyncCommands = connection.async()
 
                 // Verify connectivity with a PING
@@ -52,13 +54,20 @@ class RedisConfig private constructor(
                 RedisConfig(client, connection, asyncCommands)
             } catch (e: Exception) {
                 logger.warn("Failed to connect to Redis: {}. Operating without cache.", e.message)
+                try {
+                    connection?.close()
+                } catch (_: Exception) {
+                }
+                try {
+                    client?.shutdown()
+                } catch (_: Exception) {
+                }
                 RedisConfig(null, null, null)
             }
         }
 
-        private fun redactUrl(url: String): String {
-            // Hide password in Redis URL for logging
-            return url.replace(Regex("://[^@]*@"), "://****@")
+        internal fun redactUrl(url: String): String {
+            return redactUrlCredentials(url)
         }
     }
 

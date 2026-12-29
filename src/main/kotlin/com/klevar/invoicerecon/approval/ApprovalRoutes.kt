@@ -73,7 +73,7 @@ fun Route.approvalRoutes(approvalService: ApprovalService) {
                 call.receive<ApproveAction>()
             } catch (e: Exception) {
                 call.respondBadRequest(
-                    "INVALID_REQUEST", "Invalid request body: ${e.message}",
+                    "INVALID_REQUEST", "Invalid request body",
                 )
                 return@post
             }
@@ -113,7 +113,7 @@ fun Route.approvalRoutes(approvalService: ApprovalService) {
                 call.receive<RejectAction>()
             } catch (e: Exception) {
                 call.respondBadRequest(
-                    "INVALID_REQUEST", "Invalid request body: ${e.message}",
+                    "INVALID_REQUEST", "Invalid request body",
                 )
                 return@post
             }
