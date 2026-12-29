@@ -66,9 +66,8 @@ class RedisConfig private constructor(
             }
         }
 
-        private fun redactUrl(url: String): String {
-            // Hide password in Redis URL for logging
-            return url.replace(Regex("://[^@]*@"), "://****@")
+        internal fun redactUrl(url: String): String {
+            return redactUrlCredentials(url)
         }
     }
 

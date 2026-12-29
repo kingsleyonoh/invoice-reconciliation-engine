@@ -15,19 +15,24 @@ private val logger = LoggerFactory.getLogger("Cors")
  * (comma-separated host list, e.g. `app.example.com,admin.example.com`).
  * Entries may be bare hosts (scheme defaults to https) or full URLs.
  *
- * If `ALLOWED_ORIGINS` is blank, CORS falls back to `anyHost()` which is
- * only safe in development. A warning is logged when this happens so
- * operators notice before shipping to production.
+ * If `ALLOWED_ORIGINS` is blank:
+ * - In development mode (`developmentMode = true`), falls back to `anyHost()`
+ *   with a warning.
+ * - In production (`developmentMode = false`), fails closed by denying all
+ *   cross-origin requests.
  */
 fun Application.configureCors(config: AppConfig) {
-    configureCorsWith(config.allowedOrigins)
+    configureCorsWith(config.allowedOrigins, developmentMode = developmentMode)
 }
 
 /**
- * Internal variant that accepts the raw allowed-origins string. Exposed
- * for tests so CORS policy can be verified without loading env vars.
+ * Internal variant that accepts the raw allowed-origins string and development
+ * mode flag. Exposed for tests so CORS policy can be verified directly.
  */
-internal fun Application.configureCorsWith(allowedOriginsRaw: String) {
+internal fun Application.configureCorsWith(
+    allowedOriginsRaw: String,
+    developmentMode: Boolean = this.developmentMode,
+) {
     install(CORS) {
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
@@ -43,11 +48,18 @@ internal fun Application.configureCorsWith(allowedOriginsRaw: String) {
 
         val origins = parseAllowedOrigins(allowedOriginsRaw)
         if (origins.isEmpty()) {
-            logger.warn(
-                "ALLOWED_ORIGINS not set -- CORS is configured to allow any host. " +
-                    "Set ALLOWED_ORIGINS=host1,host2 in production."
-            )
-            anyHost()
+            if (developmentMode) {
+                logger.warn(
+                    "ALLOWED_ORIGINS not set in development mode -- CORS is configured to allow any host. " +
+                        "Set ALLOWED_ORIGINS=host1,host2 in production."
+                )
+                anyHost()
+            } else {
+                logger.warn(
+                    "ALLOWED_ORIGINS not set -- CORS is denying all cross-origin requests (fail closed). " +
+                        "Set ALLOWED_ORIGINS=host1,host2 to enable cross-origin access."
+                )
+            }
         } else {
             origins.forEach { (scheme, host) ->
                 logger.info("CORS: allowing origin scheme={} host={}", scheme, host)

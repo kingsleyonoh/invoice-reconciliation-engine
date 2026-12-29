@@ -7,10 +7,14 @@ import io.ktor.http.*
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 import org.slf4j.LoggerFactory
+
+import com.klevar.invoicerecon.config.redactUrlCredentials
+import com.klevar.invoicerecon.config.validateEcosystemBaseUrl
 
 /**
  * HTTP client for the Workflow Engine service.
@@ -33,7 +37,7 @@ class WorkflowClient(
 ) {
 
     private val logger = LoggerFactory.getLogger(WorkflowClient::class.java)
-    private val normalizedBaseUrl = baseUrl.trimEnd('/')
+    private val normalizedBaseUrl: String? = if (enabled) validateEcosystemBaseUrl(baseUrl) else null
 
     /**
      * Triggers a workflow execution.
@@ -56,13 +60,16 @@ class WorkflowClient(
             return null
         }
 
-        if (normalizedBaseUrl.isBlank()) {
-            logger.warn("Workflow Engine enabled but baseUrl is blank, skipping workflow: {}", workflowId)
+        if (normalizedBaseUrl == null) {
+            logger.warn(
+                "Workflow Engine enabled but baseUrl is invalid ({}), skipping workflow",
+                redactUrlCredentials(baseUrl),
+            )
             return null
         }
 
-        if (workflowId.isBlank()) {
-            logger.warn("Workflow Engine called with blank workflowId, skipping")
+        if (!WORKFLOW_ID_REGEX.matches(workflowId) || workflowId.contains("..")) {
+            logger.warn("Workflow Engine called with invalid workflowId, skipping")
             return null
         }
 
@@ -78,7 +85,7 @@ class WorkflowClient(
             if (response.status.isSuccess()) {
                 val responseBody = response.bodyAsText()
                 val json = Json.parseToJsonElement(responseBody).jsonObject
-                val executionId = json["execution_id"]?.jsonPrimitive?.content
+                val executionId = json["execution_id"]?.jsonPrimitive?.contentOrNull
 
                 logger.info(
                     "Workflow triggered: workflow={} execution_id={}",
@@ -95,9 +102,13 @@ class WorkflowClient(
         } catch (e: Exception) {
             logger.error(
                 "Failed to trigger workflow: workflow={} error={}",
-                workflowId, e.message,
+                workflowId, redactUrlCredentials(e.message ?: e::class.simpleName.orEmpty()),
             )
             null
         }
+    }
+
+    internal companion object {
+        private val WORKFLOW_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     }
 }

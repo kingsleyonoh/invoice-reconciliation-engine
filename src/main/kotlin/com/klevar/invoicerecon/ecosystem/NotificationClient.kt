@@ -13,6 +13,9 @@ import kotlinx.serialization.json.put
 
 import org.slf4j.LoggerFactory
 
+import com.klevar.invoicerecon.config.redactUrlCredentials
+import com.klevar.invoicerecon.config.validateEcosystemBaseUrl
+
 /**
  * HTTP client for the Notification Hub service.
  *
@@ -37,7 +40,7 @@ class NotificationClient(
 ) {
 
     private val logger = LoggerFactory.getLogger(NotificationClient::class.java)
-    private val normalizedBaseUrl = baseUrl.trimEnd('/')
+    private val normalizedBaseUrl: String? = if (enabled) validateEcosystemBaseUrl(baseUrl) else null
 
     /**
      * Sends an event to the Notification Hub.
@@ -62,8 +65,11 @@ class NotificationClient(
             return false
         }
 
-        if (normalizedBaseUrl.isBlank()) {
-            logger.warn("Notification Hub enabled but baseUrl is blank, skipping event: {}", eventType)
+        if (normalizedBaseUrl == null) {
+            logger.warn(
+                "Notification Hub enabled but baseUrl is invalid ({}), skipping event: {}",
+                redactUrlCredentials(baseUrl), eventType,
+            )
             return false
         }
 
@@ -93,7 +99,7 @@ class NotificationClient(
         } catch (e: Exception) {
             logger.error(
                 "Failed to send notification: type={} tenant={} error={}",
-                eventType, tenantId, e.message,
+                eventType, tenantId, redactUrlCredentials(e.message ?: e::class.simpleName.orEmpty()),
             )
             false
         }

@@ -82,7 +82,7 @@ fun Route.discrepancyRoutes(discrepancyService: DiscrepancyService) {
                 call.receive<UpdateDiscrepancyRequest>()
             } catch (e: Exception) {
                 call.respondBadRequest(
-                    "INVALID_REQUEST", "Invalid request body: ${e.message}",
+                    "INVALID_REQUEST", "Invalid request body",
                 )
                 return@patch
             }

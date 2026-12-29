@@ -10,6 +10,8 @@ import org.slf4j.LoggerFactory
 
 import com.klevar.invoicerecon.config.AppConfig
 import com.klevar.invoicerecon.config.NatsConfig
+import com.klevar.invoicerecon.config.redactUrlCredentials
+import com.klevar.invoicerecon.config.validateEcosystemBaseUrl
 
 /**
  * Lifecycle management for all ecosystem HTTP clients and publishers.
@@ -49,12 +51,22 @@ class EcosystemModule private constructor(
         fun init(config: AppConfig, natsConfig: NatsConfig): EcosystemModule {
             val httpClients = mutableListOf<HttpClient>()
 
-            // Notification Hub
-            val notificationHttpClient = if (config.notificationHubEnabled) {
-                createHttpClient().also { httpClients.add(it) }
-            } else {
-                null
+            fun createClientIfValid(name: String, enabled: Boolean, rawUrl: String): HttpClient? {
+                if (!enabled) return null
+                if (validateEcosystemBaseUrl(rawUrl) == null) {
+                    logger.warn(
+                        "{} enabled with invalid baseUrl ({}); skipping HTTP client creation",
+                        name, redactUrlCredentials(rawUrl),
+                    )
+                    return null
+                }
+                return createHttpClient().also { httpClients.add(it) }
             }
+
+            // Notification Hub
+            val notificationHttpClient = createClientIfValid(
+                "Notification Hub", config.notificationHubEnabled, config.notificationHubUrl,
+            )
             val notificationClient = NotificationClient(
                 enabled = config.notificationHubEnabled,
                 baseUrl = config.notificationHubUrl,
@@ -67,11 +79,9 @@ class EcosystemModule private constructor(
             )
 
             // Workflow Engine
-            val workflowHttpClient = if (config.workflowEngineEnabled) {
-                createHttpClient().also { httpClients.add(it) }
-            } else {
-                null
-            }
+            val workflowHttpClient = createClientIfValid(
+                "Workflow Engine", config.workflowEngineEnabled, config.workflowEngineUrl,
+            )
             val workflowClient = WorkflowClient(
                 enabled = config.workflowEngineEnabled,
                 baseUrl = config.workflowEngineUrl,
@@ -84,11 +94,9 @@ class EcosystemModule private constructor(
             )
 
             // Recon Engine
-            val reconHttpClient = if (config.reconEngineEnabled) {
-                createHttpClient().also { httpClients.add(it) }
-            } else {
-                null
-            }
+            val reconHttpClient = createClientIfValid(
+                "Recon Engine", config.reconEngineEnabled, config.reconEngineUrl,
+            )
             val reconClient = ReconClient(
                 enabled = config.reconEngineEnabled,
                 baseUrl = config.reconEngineUrl,
@@ -101,11 +109,9 @@ class EcosystemModule private constructor(
             )
 
             // RAG Platform
-            val ragHttpClient = if (config.ragPlatformEnabled) {
-                createHttpClient().also { httpClients.add(it) }
-            } else {
-                null
-            }
+            val ragHttpClient = createClientIfValid(
+                "RAG Platform", config.ragPlatformEnabled, config.ragPlatformUrl,
+            )
             val ragClient = RagClient(
                 enabled = config.ragPlatformEnabled,
                 baseUrl = config.ragPlatformUrl,
@@ -142,8 +148,10 @@ class EcosystemModule private constructor(
             )
         }
 
-        private fun createHttpClient(): HttpClient {
+        internal fun createHttpClient(): HttpClient {
             return HttpClient(CIO) {
+                // Never forward X-API-Key / X-User-Id headers across 3xx redirects.
+                followRedirects = false
                 install(ContentNegotiation) {
                     json()
                 }

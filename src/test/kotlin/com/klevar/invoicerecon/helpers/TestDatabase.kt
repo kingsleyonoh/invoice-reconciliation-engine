@@ -24,7 +24,6 @@ abstract class DatabaseTest {
             .withDatabaseName("invoice_recon_test")
             .withUsername("test")
             .withPassword("test")
-            .withLabel("swarm.owner", "mega-s5-inv")
 
         /**
          * Lazily starts the singleton Testcontainers PostgreSQL container and

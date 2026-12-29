@@ -16,6 +16,9 @@ import kotlinx.serialization.json.jsonPrimitive
 
 import org.slf4j.LoggerFactory
 
+import com.klevar.invoicerecon.config.redactUrlCredentials
+import com.klevar.invoicerecon.config.validateEcosystemBaseUrl
+
 /**
  * HTTP client for the RAG Platform service.
  *
@@ -37,7 +40,7 @@ class RagClient(
 ) {
 
     private val logger = LoggerFactory.getLogger(RagClient::class.java)
-    private val normalizedBaseUrl = baseUrl.trimEnd('/')
+    private val normalizedBaseUrl: String? = if (enabled) validateEcosystemBaseUrl(baseUrl) else null
 
     /**
      * Uploads a Markdown document to the RAG Platform.
@@ -65,8 +68,11 @@ class RagClient(
             return null
         }
 
-        if (normalizedBaseUrl.isBlank()) {
-            logger.warn("RAG Platform enabled but baseUrl is blank, skipping document upload: {}", title)
+        if (normalizedBaseUrl == null) {
+            logger.warn(
+                "RAG Platform enabled but baseUrl is invalid ({}), skipping document upload: {}",
+                redactUrlCredentials(baseUrl), title,
+            )
             return null
         }
 
@@ -112,7 +118,7 @@ class RagClient(
         } catch (e: Exception) {
             logger.error(
                 "Failed to upload document to RAG: title={} tenant={} error={}",
-                title, tenantId, e.message,
+                title, tenantId, redactUrlCredentials(e.message ?: e::class.simpleName.orEmpty()),
             )
             null
         }

@@ -3,6 +3,8 @@ package com.klevar.invoicerecon.auth
 import java.util.UUID
 
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 import io.ktor.client.request.*
@@ -193,6 +195,86 @@ class RateLimiterTest : DatabaseTest() {
                     responseB.status != HttpStatusCode.TooManyRequests,
                     "Tenant B should not be affected by Tenant A's rate limit"
                 )
+            }
+        }
+    }
+
+    @Nested
+    inner class BucketCapAndEviction {
+
+        @Test
+        fun `hard bucket cap fails closed for unseen keys while allowing existing keys`() {
+            val nowMs = 100_000L
+            for (i in 0 until MAX_BUCKETS) {
+                assertNull(checkRateLimit("flood-$i:get", "get", nowMs))
+            }
+            assertEquals(MAX_BUCKETS, rateLimitBucketCount())
+
+            // Unseen key fails closed with positive retry-after
+            val rejected = checkRateLimit("unseen-attacker:get", "get", nowMs)
+            assertNotNull(rejected, "Unseen key should be rate limited at MAX_BUCKETS")
+            assertTrue(rejected > 0)
+            assertEquals(MAX_BUCKETS, rateLimitBucketCount())
+
+            // Existing key still allowed within its rate limit
+            assertNull(checkRateLimit("flood-0:get", "get", nowMs + 100L))
+        }
+
+        @Test
+        fun `eviction drops expired windows atomically and frees capacity after cooldown`() {
+            val startMs = 100_000L
+            for (i in 0 until MAX_BUCKETS) {
+                assertNull(checkRateLimit("exp-$i:get", "get", startMs))
+            }
+            // Active bucket still rejects unseen key during cooldown
+            assertNotNull(checkRateLimit("blocked:get", "get", startMs + 1_000L))
+            assertEquals(MAX_BUCKETS, rateLimitBucketCount())
+
+            // Advance past window expiry (60s) and cooldown (5s)
+            val afterExpiryMs = startMs + 65_000L
+            assertNull(checkRateLimit("fresh-after-expiry:get", "get", afterExpiryMs))
+            assertEquals(1, rateLimitBucketCount())
+        }
+
+        @Test
+        fun `eviction keeps active buckets under concurrent access`() {
+            val nowMs = 200_000L
+            // Seed 1,000 active buckets plus 100 expired buckets
+            for (i in 0 until 1_000) {
+                assertNull(checkRateLimit("active-$i:get", "get", nowMs))
+            }
+            for (i in 0 until 100) {
+                assertNull(checkRateLimit("stale-$i:get", "get", nowMs - 120_000L))
+            }
+
+            evictExpiredWindows(nowMs, force = true)
+            assertEquals(1_000, rateLimitBucketCount())
+            assertNull(checkRateLimit("active-0:get", "get", nowMs + 10L))
+        }
+    }
+
+    @Nested
+    inner class PathCanonicalization {
+
+        @Test
+        fun `double-slash register path cannot bypass rate limiter`() {
+            authIntegrationTest(selfRegistrationEnabled = true) { client ->
+                repeat(5) {
+                    val response = client.post("http://localhost//api/tenants/register") {
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"name": "Org $it"}""")
+                    }
+                    assertTrue(
+                        response.status != HttpStatusCode.TooManyRequests,
+                        "Request ${it + 1} should not be rate limited yet",
+                    )
+                }
+
+                val response = client.post("http://localhost//api/tenants/register") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"name": "Org Excess"}""")
+                }
+                assertEquals(HttpStatusCode.TooManyRequests, response.status)
             }
         }
     }

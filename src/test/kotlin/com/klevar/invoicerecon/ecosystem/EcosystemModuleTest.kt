@@ -1,10 +1,19 @@
 package com.klevar.invoicerecon.ecosystem
 
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+import com.sun.net.httpserver.HttpServer
+import io.ktor.client.request.*
+import io.ktor.http.*
 import io.nats.client.JetStream
+
+import kotlinx.coroutines.test.runTest
 
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Nested
@@ -174,6 +183,58 @@ class EcosystemModuleTest {
             ecosystemModule = EcosystemModule.init(config, natsConfig)
             ecosystemModule!!.close()
             ecosystemModule!!.close() // second close should not throw
+        }
+    }
+
+    @Nested
+    inner class RedirectAndUrlHardening {
+
+        @Test
+        fun `createHttpClient does not follow 3xx redirects or forward API keys`() = runTest {
+            val targetHits = AtomicInteger(0)
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            val port = server.address.port
+            server.createContext("/redirect") { exchange ->
+                exchange.responseHeaders.add("Location", "http://127.0.0.1:$port/target")
+                exchange.sendResponseHeaders(302, -1)
+                exchange.close()
+            }
+            server.createContext("/target") { exchange ->
+                targetHits.incrementAndGet()
+                exchange.sendResponseHeaders(200, -1)
+                exchange.close()
+            }
+            server.start()
+
+            val client = EcosystemModule.createHttpClient()
+            try {
+                val response = client.get("http://127.0.0.1:$port/redirect") {
+                    header("X-API-Key", "super-secret-key")
+                }
+                assertEquals(HttpStatusCode.Found, response.status)
+                assertEquals(0, targetHits.get(), "HttpClient must not follow 3xx redirects")
+            } finally {
+                client.close()
+                server.stop(0)
+            }
+        }
+
+        @Test
+        fun `init rejects invalid credentialed URLs without sending requests`() = runTest {
+            val config = testAppConfig().copy(
+                notificationHubEnabled = true,
+                notificationHubUrl = "http://user:pass@notification.test",
+                notificationHubApiKey = "key-1",
+            )
+            val natsConfig = NatsConfig.init(config)
+
+            ecosystemModule = EcosystemModule.init(config, natsConfig)
+            val sent = ecosystemModule!!.notificationClient.sendEvent(
+                eventType = "invoice.auto_approved",
+                tenantId = java.util.UUID.randomUUID(),
+                payload = kotlinx.serialization.json.buildJsonObject {},
+            )
+            assertEquals(false, sent)
         }
     }
 }

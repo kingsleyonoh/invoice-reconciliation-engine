@@ -11,6 +11,9 @@ import kotlinx.serialization.json.put
 
 import org.slf4j.LoggerFactory
 
+import com.klevar.invoicerecon.config.redactUrlCredentials
+import com.klevar.invoicerecon.config.validateEcosystemBaseUrl
+
 /**
  * HTTP client for the Transaction Recon Engine service.
  *
@@ -32,7 +35,7 @@ class ReconClient(
 ) {
 
     private val logger = LoggerFactory.getLogger(ReconClient::class.java)
-    private val normalizedBaseUrl = baseUrl.trimEnd('/')
+    private val normalizedBaseUrl: String? = if (enabled) validateEcosystemBaseUrl(baseUrl) else null
 
     /**
      * Ingests a batch of transactions into the Recon Engine.
@@ -51,8 +54,11 @@ class ReconClient(
             return false
         }
 
-        if (normalizedBaseUrl.isBlank()) {
-            logger.warn("Recon Engine enabled but baseUrl is blank, skipping batch ingestion")
+        if (normalizedBaseUrl == null) {
+            logger.warn(
+                "Recon Engine enabled but baseUrl is invalid ({}), skipping batch ingestion",
+                redactUrlCredentials(baseUrl),
+            )
             return false
         }
 
@@ -83,7 +89,7 @@ class ReconClient(
         } catch (e: Exception) {
             logger.error(
                 "Failed to ingest recon batch: {} transactions, error={}",
-                transactions.size, e.message,
+                transactions.size, redactUrlCredentials(e.message ?: e::class.simpleName.orEmpty()),
             )
             false
         }

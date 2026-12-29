@@ -31,10 +31,65 @@ private val PUBLIC_PATHS = setOf(
     "/api/tenants/register",
 )
 
-/** Path prefixes that skip authentication (for variable path segments). */
-private val PUBLIC_PATH_PREFIXES = listOf(
-    "/api/webhook-handler/",
-)
+/** Matches exact single-segment POST /api/webhook-handler/{tenantId}. */
+private val WEBHOOK_HANDLER_PATH_REGEX = Regex("^/api/webhook-handler/[^/]+$")
+
+/** Rejects percent-encoded slashes and backslashes before decoding. */
+private val ENCODED_SLASH_OR_BACKSLASH = Regex("%(?:2f|5c)", RegexOption.IGNORE_CASE)
+
+/**
+ * Canonicalizes a request path for security checks:
+ * - Rejects raw backslashes, encoded slashes/backslashes (%2f, %5c), malformed
+ *   percent-encoding, control characters, and dot segments (`.` or `..`).
+ * - Decodes safe percent-encoded ASCII characters and collapses consecutive slashes.
+ *
+ * Returns null if the path contains traversal or ambiguous encoding sequences.
+ */
+internal fun canonicalizeRequestPath(rawPath: String): String? {
+    if (rawPath.isEmpty()) return "/"
+    if (rawPath.contains('\\')) return null
+    if (ENCODED_SLASH_OR_BACKSLASH.containsMatchIn(rawPath)) return null
+
+    val decoded = StringBuilder(rawPath.length)
+    var i = 0
+    while (i < rawPath.length) {
+        val ch = rawPath[i]
+        if (ch == '%') {
+            if (i + 2 >= rawPath.length) return null
+            val hi = rawPath[i + 1].digitToIntOrNull(16) ?: return null
+            val lo = rawPath[i + 2].digitToIntOrNull(16) ?: return null
+            val byteVal = (hi shl 4) or lo
+            if (byteVal < 0x20 || byteVal == 0x7f || byteVal == '/'.code || byteVal == '\\'.code) {
+                return null
+            }
+            if (byteVal <= 0x7f) {
+                decoded.append(byteVal.toChar())
+            } else {
+                decoded.append(rawPath[i]).append(rawPath[i + 1]).append(rawPath[i + 2])
+            }
+            i += 3
+        } else {
+            if (ch.code < 0x20 || ch.code == 0x7f) return null
+            decoded.append(ch)
+            i++
+        }
+    }
+
+    val collapsed = decoded.toString().replace(Regex("/{2,}"), "/")
+    if (collapsed.split('/').any { it == "." || it == ".." }) return null
+    return collapsed
+}
+
+/**
+ * Returns true if the method and canonicalized path match a public endpoint.
+ */
+internal fun isPublicPath(method: HttpMethod, canonicalPath: String): Boolean {
+    if (canonicalPath in PUBLIC_PATHS) return true
+    if (method == HttpMethod.Post && WEBHOOK_HANDLER_PATH_REGEX.matches(canonicalPath)) {
+        return true
+    }
+    return false
+}
 
 /**
  * SHA-256 hash utility for API keys.
@@ -92,14 +147,27 @@ internal fun findTenantByApiKeyHash(hash: String): Tenant? {
  */
 fun Application.configureTenantAuth() {
     intercept(ApplicationCallPipeline.Plugins) {
-        val path = call.request.path()
+        val path = canonicalizeRequestPath(call.request.path())
+        if (path == null) {
+            call.respond(
+                HttpStatusCode.BadRequest,
+                ErrorResponse(
+                    ErrorDetail(
+                        code = "INVALID_PATH",
+                        message = "Invalid request path",
+                        requestId = call.requestId(),
+                    )
+                )
+            )
+            finish()
+            return@intercept
+        }
 
         // Skip non-API routes
         if (!path.startsWith("/api/")) return@intercept
 
         // Skip public paths
-        if (path in PUBLIC_PATHS) return@intercept
-        if (PUBLIC_PATH_PREFIXES.any { path.startsWith(it) }) return@intercept
+        if (isPublicPath(call.request.httpMethod, path)) return@intercept
 
         val apiKey = call.request.header("X-API-Key")
         if (apiKey.isNullOrBlank()) {

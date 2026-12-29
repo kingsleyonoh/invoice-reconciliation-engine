@@ -1,7 +1,9 @@
 package com.klevar.invoicerecon.auth
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -47,9 +49,15 @@ private data class RateWindow(
 
 /** Global rate limiter state. Keyed by compositeKey (tenantId + category). */
 private val rateLimitStore = ConcurrentHashMap<String, RateWindow>()
+private val bucketCount = AtomicInteger(0)
 private val sweepCounter = AtomicInteger(0)
+private val evictionInProgress = AtomicBoolean(false)
+private val lastEvictionMs = AtomicLong(-1L)
+
+internal const val MAX_BUCKETS = 10_000
 private const val EVICT_INTERVAL = 256
-private const val EVICT_SIZE_THRESHOLD = 1000
+private const val EVICT_SIZE_THRESHOLD = 1_000
+internal const val EVICT_COOLDOWN_MS = 5_000L
 
 /** Rate limit configurations by endpoint category. */
 private val RATE_LIMITS = mapOf(
@@ -60,25 +68,56 @@ private val RATE_LIMITS = mapOf(
     "get" to RateLimitConfig(maxRequests = 100),
 )
 
-/** Periodically removes expired buckets to prevent unbounded memory growth. */
-private fun evictExpiredWindows(nowMs: Long) {
-    if (rateLimitStore.size < EVICT_SIZE_THRESHOLD) return
-    val count = sweepCounter.incrementAndGet()
-    if (count % EVICT_INTERVAL != 0) return
+/**
+ * Atomically reserves a slot for a new rate-limit bucket, enforcing [MAX_BUCKETS]
+ * even under concurrent bursts.
+ */
+private fun tryAcquireBucketSlot(): Boolean {
+    while (true) {
+        val current = bucketCount.get()
+        if (current >= MAX_BUCKETS) return false
+        if (bucketCount.compareAndSet(current, current + 1)) return true
+    }
+}
 
-    val maxWindowMs = RATE_LIMITS.values.maxOfOrNull { it.windowMs } ?: 60_000L
-    val cutoff = nowMs - maxWindowMs
-    val iterator = rateLimitStore.entries.iterator()
-    while (iterator.hasNext()) {
-        val entry = iterator.next()
-        val window = entry.value
-        val isEmpty = synchronized(window) {
-            window.timestamps.removeAll { it <= cutoff }
-            window.timestamps.isEmpty()
+/**
+ * Atomically removes expired buckets using [ConcurrentHashMap.computeIfPresent]
+ * so active buckets can never be dropped concurrently.
+ *
+ * Protected by a single-flight [AtomicBoolean] guard and [EVICT_COOLDOWN_MS]
+ * so eviction scans never overlap or thrash under an active flood.
+ */
+internal fun evictExpiredWindows(nowMs: Long, force: Boolean = false) {
+    if (!force) {
+        if (rateLimitStore.size < EVICT_SIZE_THRESHOLD) return
+        val count = sweepCounter.incrementAndGet()
+        if (count % EVICT_INTERVAL != 0) return
+    }
+
+    val last = lastEvictionMs.get()
+    if (last >= 0L && nowMs >= last && nowMs - last < EVICT_COOLDOWN_MS) return
+    if (!evictionInProgress.compareAndSet(false, true)) return
+
+    try {
+        val recheck = lastEvictionMs.get()
+        if (recheck >= 0L && nowMs >= recheck && nowMs - recheck < EVICT_COOLDOWN_MS) return
+        lastEvictionMs.set(nowMs)
+
+        val maxWindowMs = RATE_LIMITS.values.maxOfOrNull { it.windowMs } ?: 60_000L
+        val cutoff = nowMs - maxWindowMs
+        for (key in rateLimitStore.keys) {
+            rateLimitStore.computeIfPresent(key) { _, window ->
+                window.timestamps.removeAll { it <= cutoff }
+                if (window.timestamps.isEmpty()) {
+                    bucketCount.decrementAndGet()
+                    null
+                } else {
+                    window
+                }
+            }
         }
-        if (isEmpty) {
-            iterator.remove()
-        }
+    } finally {
+        evictionInProgress.set(false)
     }
 }
 
@@ -99,6 +138,9 @@ internal fun classifyRequest(method: HttpMethod, path: String): String {
 /**
  * Checks if a request is within rate limits. Returns the remaining seconds
  * to wait if rate limited, or null if allowed.
+ *
+ * Fails closed for unseen keys when [MAX_BUCKETS] is reached after pruning,
+ * while still allowing existing keys within their rate limit.
  */
 internal fun checkRateLimit(
     compositeKey: String,
@@ -107,28 +149,66 @@ internal fun checkRateLimit(
 ): Int? {
     val config = RATE_LIMITS[category] ?: return null
     evictExpiredWindows(nowMs)
-    val window = rateLimitStore.getOrPut(compositeKey) { RateWindow() }
 
-    synchronized(window) {
+    var handled = false
+    var retryAfter: Int? = null
+
+    fun applyLimit(window: RateWindow): RateWindow {
         val cutoff = nowMs - config.windowMs
         window.timestamps.removeAll { it <= cutoff }
 
         if (window.timestamps.size >= config.maxRequests) {
             val oldestInWindow = window.timestamps.minOrNull() ?: nowMs
             val retryAfterMs = (oldestInWindow + config.windowMs) - nowMs
-            return ((retryAfterMs / 1000) + 1).toInt().coerceAtLeast(1)
+            retryAfter = ((retryAfterMs / 1000) + 1).toInt().coerceAtLeast(1)
+        } else {
+            window.timestamps.add(nowMs)
         }
-
-        window.timestamps.add(nowMs)
-        return null
+        return window
     }
+
+    // Existing key fast-path: atomic under map bin lock, never blocked by MAX_BUCKETS.
+    rateLimitStore.computeIfPresent(compositeKey) { _, window ->
+        handled = true
+        applyLimit(window)
+    }
+    if (handled) return retryAfter
+
+    // Unseen key: reserve a bucket slot (triggering cooldown-guarded prune if full).
+    if (!tryAcquireBucketSlot()) {
+        evictExpiredWindows(nowMs, force = true)
+        if (!tryAcquireBucketSlot()) {
+            return (config.windowMs / 1000L).toInt().coerceAtLeast(1)
+        }
+    }
+
+    // Atomically insert or update; release the extra slot if another thread created it first.
+    rateLimitStore.compute(compositeKey) { _, existing ->
+        if (existing != null) {
+            bucketCount.decrementAndGet()
+            applyLimit(existing)
+        } else {
+            applyLimit(RateWindow())
+        }
+    }
+
+    return retryAfter
 }
+
+/**
+ * Returns the current number of tracked rate-limit buckets. Used in tests.
+ */
+internal fun rateLimitBucketCount(): Int = rateLimitStore.size
 
 /**
  * Clears all rate limit state. Used in tests to reset between test runs.
  */
 fun clearRateLimitState() {
     rateLimitStore.clear()
+    bucketCount.set(0)
+    sweepCounter.set(0)
+    lastEvictionMs.set(-1L)
+    evictionInProgress.set(false)
 }
 
 /**
@@ -158,7 +238,21 @@ internal fun remoteIpKey(call: ApplicationCall): String {
  */
 fun Application.configureRateLimiting() {
     intercept(ApplicationCallPipeline.Plugins) {
-        val path = call.request.path()
+        val path = canonicalizeRequestPath(call.request.path())
+        if (path == null) {
+            call.respond(
+                HttpStatusCode.BadRequest,
+                ErrorResponse(
+                    ErrorDetail(
+                        code = "INVALID_PATH",
+                        message = "Invalid request path",
+                        requestId = call.requestId(),
+                    )
+                )
+            )
+            finish()
+            return@intercept
+        }
 
         // Only rate-limit /api/ routes
         if (!path.startsWith("/api/")) return@intercept
